@@ -79,3 +79,4 @@ fieldset.loc legend { color: var(--text); font-weight: 600; padding: 0 6px; }
 .results button { text-align: left; }
 .brand { display: flex; align-items: center; gap: 8px; }
 .logo { width: 28px; height: 28px; border-radius: 7px; }
+.basemap-dark { filter: invert(1) hue-rotate(180deg) brightness(.9) contrast(.85) saturate(.35); }

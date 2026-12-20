@@ -162,10 +162,10 @@ let map, overlay, homeMarker, ringLayer, frameIdx = 0, playing = null;
 
 function initMap(home) {
   map = L.map('map', { zoomControl: true, attributionControl: true }).setView([home.lat, home.lon], 8);
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { maxZoom: 13, attribution: '© OpenStreetMap, © CARTO' }).addTo(map);
+  // OpenStreetMap (kostenlos, ohne Schlüssel), per CSS-Filter dunkel dargestellt
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 13, className: 'basemap-dark', attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
   homeMarker = L.marker([home.lat, home.lon], { icon: L.divIcon({ className: '', html: '<div class="home-dot"></div>', iconSize: [14, 14] }) }).addTo(map);
   ringLayer = L.layerGroup().addTo(map);
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}{r}.png', { maxZoom: 13, pane: 'shadowPane' }).addTo(map);
 }
 
 function kmToLatLng(home, dxKm, dyKm) {
