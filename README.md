@@ -98,7 +98,16 @@ Siehe [docs/ECOWITT-ZUGANG.md](docs/ECOWITT-ZUGANG.md). Danach hast du drei Wert
 3. Optional am Mac: https://ntfy.sh/app im Browser öffnen, Thema abonnieren und Benachrichtigungen erlauben.
 
 ### 3. Worker bei Cloudflare (gratis) veröffentlichen
-Dafür brauchst du einen Rechner mit Node.js, also deinen Mac.
+
+**Variante A – nur mit dem Handy:**
+1. Am Handy im Browser ein kostenloses Konto auf **dash.cloudflare.com** anlegen.
+2. *Workers & Pages* → *Erstellen* → *Mit Git verbinden* → dieses GitHub-Repository wählen, Stammverzeichnis `worker`.
+   Cloudflare baut und veröffentlicht den Worker dann bei jeder Änderung automatisch.
+3. *Speicher & Datenbanken* → *D1* → Datenbank `stormtrace` anlegen und unter Worker → *Bindungen* als `DB` verbinden.
+   (Alternativ die D1-ID in `wrangler.toml` eintragen.)
+4. Worker → *Einstellungen* → *Variablen und Geheimnisse*: die Secrets unten als **Geheimnis** (Typ „Secret“) eintragen.
+
+**Variante B – am Mac im Terminal:** Dafür brauchst du Node.js.
 ```bash
 git clone <dieses-repo> && cd Stormtrace/worker
 npm install
@@ -111,7 +120,7 @@ npx wrangler secret put NTFY_TOPIC       # dein Thema aus Schritt 2
 npx wrangler secret put APP_TOKEN        # beliebiges Passwort für App und Widgets
 npx wrangler deploy
 ```
-In `wrangler.toml` kannst du `HOME_LAT` und `HOME_LON` eintragen. Bleiben die Felder leer, nimmt Stormtrace die Koordinaten aus deinem Ecowitt-Gerät.
+Den Standort setzt du als Secret: `npx wrangler secret put HOME_LAT` und `HOME_LON`. In einem öffentlichen Repository gehört er nicht in `wrangler.toml`. Ohne diese Angaben nimmt Stormtrace die Koordinaten aus deinem Ecowitt-Gerät.
 Nach dem Deploy erhältst du eine Adresse wie `https://stormtrace.<name>.workers.dev`. Trage sie als `APP_URL` ein
 und deploye noch einmal. Dann öffnet ein Tipp auf die Benachrichtigung direkt die App.
 

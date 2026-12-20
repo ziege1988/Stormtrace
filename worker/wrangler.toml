@@ -18,9 +18,9 @@ database_name = "stormtrace"
 database_id = "HIER-DIE-D1-ID-EINTRAGEN"
 
 [vars]
-# Standort Zuhause (leer lassen = Koordinaten aus dem Ecowitt-Gerät übernehmen)
-HOME_LAT = ""
-HOME_LON = ""
+# Standort Zuhause: NICHT hier eintragen, falls das Repository öffentlich ist!
+# Stattdessen als Secret setzen (HOME_LAT / HOME_LON, siehe unten).
+# Ganz leer = Koordinaten aus dem Ecowitt-Gerät übernehmen.
 HOME_NAME = "Zuhause"
 TZ = "Europe/Berlin"
 # ab welcher Warnstufe gepusht wird (1 = schon Gewitterlage, 2 = Blitze im 40-km-Umkreis)
@@ -34,4 +34,5 @@ APP_URL = ""
 RADAR_IN_WORKER = "true"
 
 # Geheimnisse (NICHT hier eintragen, sondern mit  npx wrangler secret put NAME):
-#   ECOWITT_APP_KEY, ECOWITT_API_KEY, ECOWITT_MAC, NTFY_TOPIC, APP_TOKEN, INGEST_TOKEN
+#   ECOWITT_APP_KEY, ECOWITT_API_KEY, ECOWITT_MAC, NTFY_TOPIC, APP_TOKEN, INGEST_TOKEN,
+#   HOME_LAT, HOME_LON  (optional, Dezimalgrad, z. B. 50.12345)
