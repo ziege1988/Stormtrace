@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Stormtrace</title>
-  <meta name="theme-color" content="#0b1020">
+  <meta name="theme-color" content="#0a0e14">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Stormtrace">
@@ -15,110 +15,151 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header class="top">
-    <div class="brand"><img src="icon.svg" alt="" class="logo"> Stormtrace</div>
-    <div class="meta"><span id="place">–</span> · <span id="updated">–</span></div>
-    <button id="btn-settings" class="icon-btn" aria-label="Einstellungen">⚙︎</button>
+  <header class="hdr">
+    <img src="icon.svg" alt="" class="logo">
+    <div class="hdr-main">
+      <div class="hdr-title">STORMTRACE</div>
+      <div class="hdr-meta mono"><span id="place">–</span> · <span id="coords">–</span> · <span id="updated">–</span></div>
+    </div>
+    <div id="chip" class="chip mono">L–</div>
+    <button id="btn-settings" class="ibtn" aria-label="Einstellungen">⚙</button>
   </header>
-
-  <div id="demo-banner" class="banner" hidden>Demo-Modus – simuliertes Gewitter. Echte Daten in den Einstellungen verbinden.</div>
-  <div id="error-banner" class="banner err" hidden></div>
+  <nav class="tabs" id="tabs">
+    <button data-tab="lage" class="on">Lage</button>
+    <button data-tab="radar">Radar</button>
+    <button data-tab="profil">Profil</button>
+    <button data-tab="archiv">Archiv</button>
+  </nav>
+  <div id="demo-banner" class="note" hidden>DEMO · simuliertes Gewitter (Zug aus WSW, 41 km/h). Server unter ⚙ verbinden.</div>
+  <div id="error-banner" class="note err" hidden></div>
 
   <main>
-    <section id="hero" class="card hero">
-      <div class="hero-top">
-        <div>
-          <div class="level-name" id="level-name">Lade …</div>
-          <div class="headline" id="headline"></div>
+    <!-- ======================= LAGE ======================= -->
+    <section id="tab-lage" class="tab on">
+      <div class="panel status" id="status">
+        <div class="st-bar" id="st-bar"></div>
+        <div class="st-body">
+          <div class="st-row">
+            <span class="st-level mono" id="st-level">–</span>
+            <span class="st-name" id="st-name">Lade …</span>
+            <span class="st-score mono" title="Intensitätsindex 0–100">IDX <b id="st-score">–</b></span>
+          </div>
+          <div class="st-scale" id="st-scale"></div>
+          <div class="st-head" id="st-head"></div>
+          <div class="st-eta mono" id="st-eta"></div>
         </div>
-        <div class="gauge" id="gauge" title="Intensitätsindex 0–100">
-          <svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="42" class="g-bg"/><circle cx="50" cy="50" r="42" class="g-fg" id="gauge-arc"/></svg>
-          <div class="g-val"><b id="score">–</b><small>Index</small></div>
+      </div>
+
+      <div class="panel">
+        <div class="ph">Messwerte und Analyse <span class="ph-r mono" id="age"></span></div>
+        <div class="grid" id="grid"></div>
+      </div>
+
+      <div class="panel">
+        <div class="ph">Meteogramm Station <span class="ph-r">letzte 90 min</span></div>
+        <canvas id="meteo" class="chart"></canvas>
+      </div>
+
+      <div class="two">
+        <div class="panel">
+          <div class="ph">Bewertung</div>
+          <ul class="log mono" id="reasons"></ul>
+        </div>
+        <div class="panel">
+          <div class="ph">Meldungen</div>
+          <ul class="log mono" id="sent"></ul>
         </div>
       </div>
-      <div class="levelbar" id="levelbar"></div>
-      <div class="eta" id="eta" hidden>
-        <div class="eta-label">Voraussichtliche Ankunft</div>
-        <div class="eta-time"><b id="eta-clock">–</b> <span id="eta-min"></span></div>
-        <div class="eta-src" id="eta-src"></div>
+
+      <div class="panel" id="alerts-panel" hidden>
+        <div class="ph">Amtliche Warnungen · DWD</div>
+        <ul class="log" id="alerts"></ul>
       </div>
     </section>
 
-    <section class="tiles">
-      <div class="card tile"><h3>⚡ Blitze</h3><div class="big" id="t-light">–</div><div class="sub" id="t-light-sub"></div></div>
-      <div class="card tile"><h3>🧭 Zugbahn</h3><div class="big" id="t-move">–</div><div class="sub" id="t-move-sub"></div></div>
-      <div class="card tile"><h3>🧊 Hagel</h3><div class="big" id="t-hail">–</div><div class="sub" id="t-hail-sub"></div></div>
-      <div class="card tile"><h3>💨 Böen</h3><div class="big" id="t-gust">–</div><div class="sub" id="t-gust-sub"></div></div>
-      <div class="card tile"><h3>🌧 Regen</h3><div class="big" id="t-rain">–</div><div class="sub" id="t-rain-sub"></div></div>
-      <div class="card tile"><h3>🌡 Station</h3><div class="big" id="t-station">–</div><div class="sub" id="t-station-sub"></div></div>
-    </section>
-
-    <section class="card">
-      <div class="sec-head"><h2>Radar</h2><span class="hint">DWD RADOLAN · 1 km · Nowcast bis +2 h</span></div>
-      <div id="map"></div>
-      <div class="timeline">
-        <button id="btn-play" class="icon-btn" aria-label="Abspielen">▶</button>
-        <input id="slider" type="range" min="0" max="0" value="0">
-        <span id="frame-label">–</span>
+    <!-- ======================= RADAR ======================= -->
+    <section id="tab-radar" class="tab">
+      <div class="panel flush">
+        <div class="ph pad">Niederschlagsradar <span class="ph-r">DWD RADOLAN RV · 1 km · 5 min · Nowcast +2 h</span></div>
+        <div id="map"></div>
+        <div class="tl">
+          <button id="btn-play" class="ibtn sm">▶</button>
+          <input id="slider" type="range" min="0" max="0" value="0">
+          <span id="frame-label" class="mono">–</span>
+        </div>
+        <div class="legend-wrap">
+          <div class="legend" id="legend"></div>
+          <div class="toggles mono">
+            <label><input type="checkbox" id="lyr-rings" checked> Ringe</label>
+            <label><input type="checkbox" id="lyr-light" checked> Blitzring</label>
+            <label><input type="checkbox" id="lyr-cells" checked> Zellen</label>
+            <label><input type="checkbox" id="lyr-station" checked> Station</label>
+          </div>
+        </div>
       </div>
-      <div class="legend" id="legend"></div>
-      <div class="sub" id="radar-info"></div>
+      <div class="panel">
+        <div class="ph">Erkannte Gewitterkerne <span class="ph-r">≥ 20 mm/h · Radar × Blitzentfernung</span></div>
+        <table class="tbl mono" id="cells"></table>
+        <p class="fn">Der Blitzsensor misst nur die Entfernung. Die Richtung ergibt sich aus dem Radarkern, der zur gemessenen Entfernung passt (◆ = Blitzzelle). Zugbahn aus Zellverfolgung über 10–25 min.</p>
+      </div>
     </section>
 
-    <section class="card">
-      <div class="sec-head"><h2>Blitzverlauf</h2><span class="hint">letzte 90 min · Entfernung & Rate</span></div>
-      <canvas id="chart" height="180"></canvas>
+    <!-- ======================= PROFIL ======================= -->
+    <section id="tab-profil" class="tab">
+      <div class="two">
+        <div class="panel">
+          <div class="ph">Hodograph <span class="ph-r" id="hodo-time">–</span></div>
+          <div id="hodo"></div>
+        </div>
+        <div class="panel">
+          <div class="ph">Kinematik und Labilität</div>
+          <div class="grid g2" id="kin"></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="ph">Höhenwind · Zeit-Höhen-Schnitt <span class="ph-r">Windfahnen in kn · Farbe = Geschwindigkeit</span></div>
+        <canvas id="xsec" class="chart"></canvas>
+      </div>
+      <div class="panel">
+        <div class="ph">Vertikalprofil jetzt</div>
+        <table class="tbl mono" id="levels"></table>
+        <p class="fn">Quelle: Open-Meteo (ICON/ECMWF-Mischung). Höhen über Grund aus Geopotential minus Geländehöhe. Scherung = Betrag der Windvektordifferenz. SRH = sturmrelative Helizität bezogen auf die Bunkers-Zugbahn (Rechtsläufer).</p>
+      </div>
     </section>
 
-    <section class="card">
-      <div class="sec-head"><h2>Warum diese Stufe?</h2></div>
-      <ul id="reasons" class="list"></ul>
+    <!-- ======================= ARCHIV ======================= -->
+    <section id="tab-archiv" class="tab">
+      <div class="panel" id="ev-live" hidden></div>
+      <div class="panel">
+        <div class="ph">Gewitter-Archiv <span class="ph-r" id="ev-count"></span></div>
+        <div class="tblwrap"><table class="tbl mono click" id="events"></table></div>
+        <p class="fn">Aufgezeichnet werden Gewitter ab Warnstufe 3 an deiner Station: Kennwerte, Zeitreihe und Radarbilder alle 5 Minuten.</p>
+      </div>
+      <div class="panel" id="ev-detail" hidden></div>
     </section>
 
-    <section class="card" id="alerts-card" hidden>
-      <div class="sec-head"><h2>Amtliche Warnungen (DWD)</h2></div>
-      <ul id="alerts" class="list"></ul>
-    </section>
-
-    <section class="card">
-      <div class="sec-head"><h2>Gewitterlage</h2><span class="hint">Open-Meteo · nächste 12 h</span></div>
-      <div class="kv" id="env"></div>
-    </section>
-
-    <footer class="foot">
-      Daten: eigene Ecowitt-Station · DWD via Bright Sky · Open-Meteo · Karte © OpenStreetMap-Mitwirkende.<br>
-      Stormtrace ersetzt keine amtlichen Warnungen. Hagel- und Böenangaben sind Schätzungen.
-    </footer>
+    <footer class="foot">Daten: Ecowitt-Station · DWD (RADOLAN, Warnungen) via Bright Sky · Open-Meteo · Karte © OpenStreetMap-Mitwirkende.<br>Hagel und Böen sind Schätzungen. Stormtrace ersetzt keine amtlichen Warnungen.</footer>
   </main>
 
   <dialog id="settings">
     <form method="dialog" class="settings">
-      <h2>Einstellungen</h2>
-      <fieldset class="loc">
-        <legend>📍 Standort</legend>
-        <div class="row gap">
-          <button type="button" id="s-gps">Aktuellen Standort verwenden</button>
-        </div>
-        <div class="row gap">
-          <input id="s-search" placeholder="Ort suchen, z. B. Unterleichtersbach">
-          <button type="button" id="s-search-btn">Suchen</button>
-        </div>
+      <div class="ph">Einstellungen</div>
+      <fieldset>
+        <legend>Standort</legend>
+        <div class="row"><button type="button" id="s-gps">◎ Aktuellen Standort verwenden</button></div>
+        <div class="row"><input id="s-search" placeholder="Ort suchen …"><button type="button" id="s-search-btn">Suchen</button></div>
         <div id="s-results" class="results"></div>
         <label>Name<input id="s-name" placeholder="Zuhause"></label>
-        <div class="row gap">
-          <label class="half">Breite<input id="s-lat" inputmode="decimal" placeholder="50.26709"></label>
-          <label class="half">Länge<input id="s-lon" inputmode="decimal" placeholder="9.81063"></label>
-        </div>
-        <p class="sub">Tipp: Für die genaue Position zu Hause auf „Aktuellen Standort verwenden“ tippen. Gespeichert wird nur auf deinem Stormtrace-Server, nicht im Code.</p>
+        <div class="row"><label>Breite<input id="s-lat" inputmode="decimal" class="mono"></label><label>Länge<input id="s-lon" inputmode="decimal" class="mono"></label></div>
       </fieldset>
-      <label>Server-Adresse (Worker)<input id="s-base" placeholder="leer = diese Seite"></label>
-      <label>Zugangs-Token<input id="s-token" type="password" autocomplete="off"></label>
-      <label class="row"><input id="s-demo" type="checkbox"> Demo-Modus</label>
-      <div class="row gap">
-        <button type="button" id="s-test">Test-Benachrichtigung</button>
-        <button type="button" id="s-refresh">Sofort aktualisieren</button>
-      </div>
-      <p class="sub" id="s-msg"></p>
+      <fieldset>
+        <legend>Verbindung</legend>
+        <label>Server-Adresse<input id="s-base" placeholder="leer = diese Seite" class="mono"></label>
+        <label>App-Passwort (APP_TOKEN)<input id="s-token" type="password" autocomplete="off"></label>
+        <label class="chk"><input id="s-demo" type="checkbox"> Demo-Modus</label>
+        <div class="row"><button type="button" id="s-test">Test-Push</button><button type="button" id="s-refresh">Jetzt aktualisieren</button></div>
+      </fieldset>
+      <p class="fn" id="s-msg"></p>
       <menu><button value="cancel">Abbrechen</button><button id="s-save" value="save" class="primary">Speichern</button></menu>
     </form>
   </dialog>

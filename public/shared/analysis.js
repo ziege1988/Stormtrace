@@ -122,7 +122,7 @@ export function analyze({ samples = [], env = null, radar = null, alerts = [], n
   // 2) Blitze (eigene Station)
   const near = L.nearestKm, near10 = L.nearest10Km;
   if (L.active) up(2, `${L.strikes30} Blitze in 30 min, nächster ${near ?? '?'} km`);
-  if (near != null && near <= 15 && L.lastStrikeAgoMin <= 15) up(3, `Blitze ≤ 15 km`);
+  if (near != null && near <= 15 && L.lastStrikeAgoMin <= 15 && !(near10 != null && near10 <= 8)) up(3, `Blitze ≤ 15 km`);
   if (L.approach.state === 'nähert sich' && L.approach.etaMin != null && L.approach.etaMin <= 45 && near != null && near <= 30) up(3, `Gewitter nähert sich mit ~${L.approach.speedKmh} km/h`);
   if (near10 != null && near10 <= 8) up(4, `Blitze in ${near10} km Entfernung`);
   if (L.jump && near != null && near <= 25) up(4, 'Sprunghafte Zunahme der Blitzrate (Verstärkung)');
@@ -145,8 +145,8 @@ export function analyze({ samples = [], env = null, radar = null, alerts = [], n
 
   // 5) Hagel
   const hail = buildHail(env, L, S, radar);
-  if (hail.maxCm >= 2 && near != null && near <= 15) up(4, `Hagel bis ${hail.maxCm} cm möglich`);
   if (hail.maxCm >= 4 && near != null && near <= 10) up(5, `Großer Hagel bis ${hail.maxCm} cm möglich`);
+  else if (hail.maxCm >= 2 && near != null && near <= 15) up(4, `Hagel bis ${hail.maxCm} cm möglich`);
 
   // 6) Böen-Erwartung
   const gust = buildGust(env, L, S);

@@ -32,40 +32,76 @@ export function demoEnv() {
     stormMotion: { dirToDeg: 65, toName: 'ONO', fromName: 'WSW', speedKmh: 41 },
     gustModelKmh: 64, gustPotentialKmh: 92, thunderHours: ['16:00', '17:00', '18:00'], thunderToday: true,
     hail: { minCm: 2, maxCm: 5, label: 'großer Hagel 2–5 cm möglich', ship: 1.4 },
-    organisation: 'Superzellen möglich', probability: 85, potential: 3, potentialLabel: 'sehr hoch',
+    organisation: 'Superzellen möglich', probability: 85, potential: 3, potentialLabel: 'sehr hoch', elevation: 373,
   };
 }
 
-// Synthetisches Radarraster (1 km), Zelle zieht von WSW auf das Zuhause zu
+// Glatte Pseudo-Zufallsstruktur (Value Noise) für realistischere Zellformen
+function hash(x, y, seed) { const n = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453; return n - Math.floor(n); }
+function noise(x, y, seed) {
+  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+  const sm = (t) => t * t * (3 - 2 * t);
+  const a = hash(xi, yi, seed), b = hash(xi + 1, yi, seed), c = hash(xi, yi + 1, seed), d = hash(xi + 1, yi + 1, seed);
+  return (a + (b - a) * sm(xf)) + ((c + (d - c) * sm(xf)) - (a + (b - a) * sm(xf))) * sm(yf);
+}
+const fbm = (x, y, seed) => noise(x, y, seed) * 0.55 + noise(x * 2.1, y * 2.1, seed + 3) * 0.3 + noise(x * 4.3, y * 4.3, seed + 7) * 0.15;
+
+// Synthetisches Radarraster (1 km): Gewitterlinie mit Kernen, Amboss-/Stratiformbereich, unregelmäßige Ränder
 export function demoRadarGrid(now = Date.now(), radiusKm = 100) {
   const w = 2 * radiusKm + 1, h = w, home = { x: radiusKm, y: radiusKm };
   const frames = [];
-  const dir = (65 * Math.PI) / 180, speed = 41 / 60; // km/min
+  const dir = (65 * Math.PI) / 180, speed = 41 / 60; // km/min, Zug nach ONO
+  const ax = Math.sin(dir), ay = -Math.cos(dir);     // Einheitsvektor Zugrichtung (Bildkoordinaten)
+  const px = -ay, py = ax;                            // senkrecht dazu
+  const cells = [
+    { d0: 16, side: 0, amp: 1.0, r: 5.5, seed: 1 },   // Blitzzelle
+    { d0: 21, side: 9, amp: 0.65, r: 4.5, seed: 2 },
+    { d0: 24, side: -11, amp: 0.55, r: 5, seed: 3 },
+    { d0: 47, side: 26, amp: 0.7, r: 6.5, seed: 4 },
+    { d0: -32, side: -28, amp: 0.45, r: 7, seed: 5 },
+  ];
   for (let m = -60; m <= 120; m += 5) {
     const t = Math.floor(now / (5 * MIN)) * 5 * MIN + m * MIN;
     const dt = (t - now) / MIN;
     const data = new Uint16Array(w * h);
-    const cells = [
-      { d0: 16, side: 0, amp: 1, r: 6 },
-      { d0: 40, side: 14, amp: 0.6, r: 9 },
-      { d0: -30, side: -25, amp: 0.4, r: 12 },
-    ];
     for (const c of cells) {
-      const along = -c.d0 + speed * dt; // entlang der Zugbahn, 0 = Zuhause
-      const cx = home.x + along * Math.sin(dir) + c.side * Math.cos(dir);
-      const cy = home.y - along * Math.cos(dir) + c.side * Math.sin(dir);
-      const amp = c.amp * (dt > 30 ? Math.max(0.3, 1 - (dt - 30) / 120) : 1);
-      const r = c.r;
-      for (let y = Math.max(0, Math.floor(cy - 3 * r)); y < Math.min(h, cy + 3 * r); y++)
-        for (let x = Math.max(0, Math.floor(cx - 3 * r)); x < Math.min(w, cx + 3 * r); x++) {
-          const dd = ((x - cx) ** 2 + ((y - cy) * 1.6) ** 2) / (r * r);
-          const core = Math.exp(-dd * 4) * 95, anvil = Math.exp(-dd * 0.7) * 6;
-          const mmh = amp * (core + anvil);
+      const along = -c.d0 + speed * dt;
+      const cx = home.x + along * ax + c.side * px, cy = home.y + along * ay + c.side * py;
+      const life = dt > 30 ? Math.max(0.25, 1 - (dt - 30) / 110) : dt < -40 ? 0.6 : 1;
+      const R = c.r * 5;
+      for (let y = Math.max(0, Math.floor(cy - R)); y < Math.min(h, cy + R); y++)
+        for (let x = Math.max(0, Math.floor(cx - R)); x < Math.min(w, cx + R); x++) {
+          const dx = x - cx, dy = y - cy;
+          const a = dx * ax + dy * ay, b = dx * px + dy * py; // entlang / quer zur Zugbahn
+          const nz = fbm(x * 0.12 + t / 9e5, y * 0.12, c.seed);
+          // Kern vorne, Stratiform-/Ambossregen nach hinten ausgezogen
+          const core = Math.exp(-((a * a) / (c.r * c.r) + (b * b) / (c.r * c.r * 0.7)) * 2.2) * 95;
+          const tail = a < 0 ? Math.exp(-((a * a) / (c.r * c.r * 9) + (b * b) / (c.r * c.r * 2.2))) * 9 : Math.exp(-((a * a) / (c.r * c.r * 1.5) + (b * b) / (c.r * c.r * 2.2))) * 7;
+          let mmh = c.amp * life * (core * (0.55 + nz) + tail * (0.4 + nz * 1.2));
+          if (mmh < 0.25) continue;
           const v = Math.round((mmh * 100) / 12);
           if (v > data[y * w + x]) data[y * w + x] = v;
         }
     }
     frames.push({ t, data });
   }
-  return { w, h, home, frames };
+  return { w, h, home, frames, kmPerPx: 1, rotDeg: 0 };
+}
+
+// Höhenwind-Profil für die Demo (Rechtsdrehung, typisch für organisierte Gewitter)
+export function demoProfiles(buildProfiles, kinematics, now = Date.now()) {
+  const n = 12, times = [], H = {};
+  const base = new Date(now); base.setMinutes(0, 0, 0);
+  for (let i = 0; i < n; i++) times.push(new Date(base.getTime() + i * 3600000).toISOString().slice(0, 16));
+  const prof = [['10m', 4, 140, null, 29], ['925hPa', 9, 165, 800, 23], ['850hPa', 13, 195, 1520, 17], ['700hPa', 17, 228, 3120, 5],
+    ['600hPa', 20, 242, 4330, -3], ['500hPa', 24, 252, 5800, -13], ['400hPa', 29, 258, 7420, -25], ['300hPa', 34, 262, 9380, -40], ['250hPa', 36, 265, 10600, -49]];
+  for (const [lvl, spd, dir, z, T] of prof) {
+    H[`wind_speed_${lvl}`] = times.map((_, i) => spd * (1 + 0.04 * Math.sin(i / 2)));
+    H[`wind_direction_${lvl}`] = times.map((_, i) => dir + i * 1.5);
+    if (z) H[`geopotential_height_${lvl}`] = times.map(() => z);
+    H[lvl === '10m' ? 'temperature_2m' : `temperature_${lvl}`] = times.map(() => T);
+  }
+  const om = { elevation: 373, hourly: { time: times, ...H } };
+  const profiles = buildProfiles(om, 0, n);
+  return { profiles, kinematics: kinematics(profiles[0].levels) };
 }

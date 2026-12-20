@@ -31,6 +31,15 @@ schickt Warnungen mit passender Priorität aufs Handy und auf den Mac.
 
 ---
 
+## Ansichten der App
+
+| Reiter | Inhalt |
+|---|---|
+| **Lage** | Warnstufe, Index, Ankunftszeit, Messwerte-Raster (Blitz, Zugbahn, Wind, Niederschlag, Hagel, Station, Umgebung), Meteogramm der Station, Bewertung, gesendete Meldungen, DWD-Warnungen |
+| **Radar** | DWD-Radar mit Nowcast, Entfernungsringe, Blitzring der Station, Windpfeil, Stationswerte, Gewitterkerne mit Zugbahn (+15/30/45/60 min) |
+| **Profil** | Hodograph, Scherung 0–1/0–3/0–6 km, Helizität (SRH), Bunkers-Zugbahn, Zeit-Höhen-Schnitt der Windfahnen 10 m bis 250 hPa, Vertikalprofil |
+| **Archiv** | Automatisch aufgezeichnete Gewitter (ab Stufe 3) mit Kennwerten, Verlauf, Radar-Clip; gemessene Hagelgröße, Schäden und Notizen lassen sich nachtragen; Export als JSON/PNG |
+
 ## So rechnet Stormtrace
 
 * **Blitzrate und Trend:** Aus dem Blitzzähler der Station ergeben sich die Blitze pro 10, 30 und 60 Minuten.
@@ -87,6 +96,8 @@ Böen: bis ~80 km/h
 ---
 
 ## Einrichtung (ca. 30 Minuten, einmalig)
+
+👉 **Ausführliche Schritt-für-Schritt-Anleitung fürs Handy: [docs/EINRICHTUNG.md](docs/EINRICHTUNG.md)**. Die Kurzfassung folgt hier.
 
 ### 1. Ecowitt-Zugang erzeugen (geht am Handy)
 Siehe [docs/ECOWITT-ZUGANG.md](docs/ECOWITT-ZUGANG.md). Danach hast du drei Werte: **Application Key**, **API Key** und die **MAC-Adresse**.

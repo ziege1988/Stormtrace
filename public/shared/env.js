@@ -10,6 +10,13 @@ export const OPEN_METEO_HOURLY = [
   'wind_speed_850hPa', 'wind_direction_850hPa', 'wind_speed_10m', 'wind_direction_10m',
 ];
 
+// Druckflächen für Höhenwind-Profil / Hodograph
+export const PROFILE_LEVELS = [925, 850, 700, 600, 500, 400, 300, 250];
+for (const p of PROFILE_LEVELS) for (const v of ['wind_speed', 'wind_direction', 'geopotential_height', 'temperature']) {
+  const k = `${v}_${p}hPa`; if (!OPEN_METEO_HOURLY.includes(k)) OPEN_METEO_HOURLY.push(k);
+}
+OPEN_METEO_HOURLY.push('temperature_2m', 'dew_point_2m');
+
 export function openMeteoUrl(lat, lon) {
   const p = new URLSearchParams({
     latitude: String(lat), longitude: String(lon),
@@ -152,6 +159,9 @@ export function computeEnv(om, now = Date.now()) {
   const convGust = capeMax12 > 300 ? Math.round((0.35 * wmax + (stormMotion ? stormMotion.speedKmh / 3.6 / 2 : 0)) * 3.6) : 0;
   const gustPotentialKmh = Math.max(gustMax12 != null ? Math.round(gustMax12 * 3.6) : 0, convGust);
 
+  const profiles = buildProfiles(om, i0, 12);
+  const kin = profiles.length ? kinematics(profiles[0].levels) : null;
+
   const potential = probability >= 70 ? 3 : probability >= 40 ? 2 : probability >= 15 ? 1 : 0;
   return {
     hourTime: h.time[i0],
@@ -172,5 +182,72 @@ export function computeEnv(om, now = Date.now()) {
     probability,
     potential,
     potentialLabel: ['gering', 'mäßig', 'hoch', 'sehr hoch'][potential],
+    elevation: om.elevation ?? null,
+    profiles,
+    kinematics: kin,
+  };
+}
+
+// ---------- Höhenwind-Profil ----------
+// Je Stunde: Bodenwind (10 m) + Druckflächen, Höhe über Grund (m), Wind (m/s, woher °), Temperatur (°C)
+export function buildProfiles(om, i0, hours = 12) {
+  const h = om.hourly; const elev = om.elevation ?? 0; const out = [];
+  for (let i = i0; i < Math.min(h.time.length, i0 + hours); i++) {
+    const levels = [];
+    const s10 = num(h.wind_speed_10m?.[i]), d10 = num(h.wind_direction_10m?.[i]);
+    if (s10 != null && d10 != null) levels.push({ p: null, label: '10 m', z: 10, spd: s10, dir: d10, t: num(h.temperature_2m?.[i]) });
+    for (const p of PROFILE_LEVELS) {
+      const spd = num(h[`wind_speed_${p}hPa`]?.[i]), dir = num(h[`wind_direction_${p}hPa`]?.[i]), zz = num(h[`geopotential_height_${p}hPa`]?.[i]);
+      if (spd == null || dir == null || zz == null) continue;
+      const z = zz - elev; if (z <= 10) continue; // Druckfläche unter Gelände
+      levels.push({ p, label: `${p} hPa`, z: Math.round(z), spd, dir, t: num(h[`temperature_${p}hPa`]?.[i]) });
+    }
+    if (levels.length >= 3) out.push({ time: h.time[i], levels });
+  }
+  return out;
+}
+
+function uvAt(levels, zM) {
+  const L = levels.map((l) => ({ z: l.z, ...windVector(l.spd, l.dir) }));
+  if (zM <= L[0].z) return { u: L[0].u, v: L[0].v };
+  for (let k = 1; k < L.length; k++) if (zM <= L[k].z) {
+    const f = (zM - L[k - 1].z) / (L[k].z - L[k - 1].z);
+    return { u: L[k - 1].u + f * (L[k].u - L[k - 1].u), v: L[k - 1].v + f * (L[k].v - L[k - 1].v) };
+  }
+  return null; // oberhalb des Profils
+}
+
+// Scherung, Bunkers-Zugbahn (Rechtsläufer), Storm-Relative Helicity 0–1 / 0–3 km
+export function kinematics(levels) {
+  const at = (km) => uvAt(levels, km * 1000);
+  const shear = (a, b) => { const x = at(a), y = at(b); return x && y ? Math.hypot(y.u - x.u, y.v - x.v) : null; };
+  const pts = []; for (let km = 0; km <= 6.001; km += 0.25) { const w = at(Math.max(0.01, km)); if (w) pts.push({ km, ...w }); }
+  let bunkersRM = null, bunkersLM = null, mean = null;
+  if (pts.length && pts[pts.length - 1].km >= 5.9) {
+    const mu = pts.reduce((s, p) => s + p.u, 0) / pts.length, mv = pts.reduce((s, p) => s + p.v, 0) / pts.length;
+    const low = pts.filter((p) => p.km <= 0.5), high = pts.filter((p) => p.km >= 5.5);
+    const avg = (a, k) => a.reduce((s, p) => s + p[k], 0) / a.length;
+    const su = avg(high, 'u') - avg(low, 'u'), sv = avg(high, 'v') - avg(low, 'v'); const sm = Math.hypot(su, sv) || 1;
+    const D = 7.5;
+    bunkersRM = { u: mu + (D * sv) / sm, v: mv - (D * su) / sm };
+    bunkersLM = { u: mu - (D * sv) / sm, v: mv + (D * su) / sm };
+    mean = { u: mu, v: mv };
+  }
+  const srh = (topKm) => {
+    if (!bunkersRM) return null; let s = 0; const c = bunkersRM;
+    for (let km = 0; km < topKm - 1e-6; km += 0.25) {
+      const a = at(Math.max(0.01, km)), b = at(km + 0.25); if (!a || !b) return null;
+      s += (b.u - c.u) * (a.v - c.v) - (a.u - c.u) * (b.v - c.v);
+    }
+    return Math.round(s);
+  };
+  const motion = (m) => m && { u: m.u, v: m.v, speedKmh: Math.round(Math.hypot(m.u, m.v) * 3.6), dirToDeg: Math.round(vectorToDir(m.u, m.v)), toName: compassDe(vectorToDir(m.u, m.v)) };
+  const r = (x) => (x == null ? null : Math.round(x * 10) / 10);
+  const srh3 = srh(3), s06 = shear(0, 6);
+  return {
+    shear01: r(shear(0, 1)), shear03: r(shear(0, 3)), shear06: r(s06),
+    srh01: srh(1), srh03: srh3,
+    bunkersRM: motion(bunkersRM), bunkersLM: motion(bunkersLM), meanWind: motion(mean),
+    rating: srh3 == null ? '–' : srh3 >= 250 && (s06 ?? 0) >= 18 ? 'Superzellen-/Tornadoumfeld' : srh3 >= 150 && (s06 ?? 0) >= 15 ? 'rotierende Zellen möglich' : (s06 ?? 0) >= 10 ? 'organisierte Gewitter möglich' : 'schwache Scherung',
   };
 }

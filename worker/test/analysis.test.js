@@ -125,3 +125,63 @@ test('Ruhezeit filtert niedrige Prioritäten', () => {
   assert.ok(r.messages.length > 0 && r.messages.every((m) => m.priority >= 4), 'nur dringende Meldungen nachts');
   assert.ok(!r.messages.some((m) => m.kind === 'level'));
 });
+
+test('Höhenwind: Profil, Scherung, Bunkers, SRH', async () => {
+  const { buildProfiles, kinematics } = await import('../../public/shared/env.js');
+  const times = ['2026-07-15T15:00'];
+  const one = (v) => [v];
+  // klassisches Rechtsdreh-Profil: Wind dreht mit der Höhe von SO nach W und nimmt zu
+  const om = { elevation: 300, hourly: { time: times, wind_speed_10m: one(4), wind_direction_10m: one(140), temperature_2m: one(28),
+    wind_speed_925hPa: one(10), wind_direction_925hPa: one(170), geopotential_height_925hPa: one(800), temperature_925hPa: one(22),
+    wind_speed_850hPa: one(14), wind_direction_850hPa: one(200), geopotential_height_850hPa: one(1500), temperature_850hPa: one(16),
+    wind_speed_700hPa: one(18), wind_direction_700hPa: one(230), geopotential_height_700hPa: one(3100), temperature_700hPa: one(4),
+    wind_speed_600hPa: one(21), wind_direction_600hPa: one(245), geopotential_height_600hPa: one(4300), temperature_600hPa: one(-4),
+    wind_speed_500hPa: one(25), wind_direction_500hPa: one(255), geopotential_height_500hPa: one(5800), temperature_500hPa: one(-14),
+    wind_speed_400hPa: one(30), wind_direction_400hPa: one(260), geopotential_height_400hPa: one(7400), temperature_400hPa: one(-26) } };
+  const pr = buildProfiles(om, 0, 1);
+  assert.equal(pr.length, 1);
+  assert.equal(pr[0].levels[0].label, '10 m');
+  assert.equal(pr[0].levels[1].z, 500); // Höhe über Grund
+  const k = kinematics(pr[0].levels);
+  assert.ok(k.shear06 > 20, `shear ${k.shear06}`);
+  assert.ok(k.srh03 > 100, `srh ${k.srh03}`); // Rechtsdrehung -> positive Helizität
+  assert.ok(k.bunkersRM.speedKmh > 20);
+});
+
+test('Archiv: Ereignis wird erkannt, gesammelt und am Ende gespeichert', async () => {
+  const { updateEvent } = await import('../../public/shared/archive.js');
+  const all = demoSamples(NOW);
+  let ev = null, finished = null, frames = 0;
+  for (let t = NOW - 60 * MIN; t <= NOW; t += 2 * MIN) {
+    const s = analyze({ samples: all.filter((x) => x.t <= t), env: demoEnv(), now: t });
+    const r = updateEvent(ev, s, t, { minLevel: 3, radarFrame: { t, b64: 'AAAA', meta: { bbox: [0, 0, 1, 1] } } });
+    ev = r.ev; if (r.finished) finished = r.finished;
+  }
+  assert.ok(ev, 'Ereignis läuft');
+  assert.ok(ev.strikesTotal > 200, `Blitze ${ev.strikesTotal}`);
+  assert.ok(ev.frames.length >= 10 && ev.frames.length <= 16, `Radarbilder ${ev.frames.length}`);
+  // danach 40 min Ruhe
+  const last = all[all.length - 1];
+  const calm = [...all];
+  for (let t = NOW + 2 * MIN; t <= NOW + 40 * MIN; t += 2 * MIN) {
+    calm.push({ ...last, t, gustKmh: 10, rainRateMmH: 0 });
+    const s = analyze({ samples: calm, env: demoEnv(), now: t });
+    const r = updateEvent(ev, s, t, { minLevel: 3 });
+    ev = r.ev; if (r.finished) { finished = r.finished; break; }
+  }
+  assert.equal(ev, null, 'Ereignis beendet');
+  assert.ok(finished, 'gespeichert');
+  assert.ok(finished.peakLevel >= 4 && finished.maxGustKmh >= 80 && finished.nearestKm <= 10);
+  assert.ok(finished.durationMin > 40 && finished.durationMin < 70, `Dauer ${finished.durationMin}`);
+});
+
+test('Archiv: schwaches Gewitter wird verworfen', async () => {
+  const { updateEvent } = await import('../../public/shared/archive.js');
+  const mk = (t, c) => ({ t, strikeCount: c, strikeDistKm: 35, tempC: 20, pressHpa: 1010, gustKmh: 10 });
+  const smp = [mk(NOW - 4 * MIN, 0), mk(NOW - 2 * MIN, 2)];
+  let r = updateEvent(null, analyze({ samples: smp, now: NOW - 2 * MIN }), NOW - 2 * MIN);
+  assert.ok(r.ev);
+  smp.push(mk(NOW + 40 * MIN, 2), mk(NOW + 42 * MIN, 2));
+  r = updateEvent(r.ev, analyze({ samples: smp, now: NOW + 42 * MIN }), NOW + 42 * MIN);
+  assert.equal(r.ev, null); assert.equal(r.finished, null); assert.equal(r.discarded, true);
+});

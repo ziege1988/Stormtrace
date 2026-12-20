@@ -32,6 +32,8 @@ NTFY_SERVER = "https://ntfy.sh"
 APP_URL = ""
 # Auf "false" setzen, falls der Worker das CPU-Limit des Gratis-Tarifs überschreitet
 RADAR_IN_WORKER = "true"
+# Gewitter ins Archiv aufnehmen ab dieser Spitzen-Warnstufe (3 = Gewitter in der Nähe)
+ARCHIVE_MIN_LEVEL = "3"
 
 # Geheimnisse (NICHT hier eintragen, sondern mit  npx wrangler secret put NAME):
 #   ECOWITT_APP_KEY, ECOWITT_API_KEY, ECOWITT_MAC, NTFY_TOPIC, APP_TOKEN, INGEST_TOKEN,

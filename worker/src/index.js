@@ -9,13 +9,17 @@ import { computeEnv, openMeteoUrl } from '../../public/shared/env.js';
 import { analyzeRadar, brightSkyRadarUrl, decodeBrightSky } from '../../public/shared/radar-core.js';
 import { fetchEcowitt, fetchDeviceInfo, normalizeApiV3, normalizeIngest } from './ecowitt.js';
 import { decide, sendNtfy } from './notify.js';
+import { updateEvent } from '../../public/shared/archive.js';
 
 const MIN = 60000;
 const KEEP_MIN = 180; // Verlauf: 3 h
 
 // ---------- Speicher (D1 als einfacher Key-Value-Store; 100 000 Schreibvorgänge/Tag kostenlos) ----------
 async function dbInit(env) {
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)').run();
+  await env.DB.batch([
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, start INTEGER NOT NULL, summary TEXT NOT NULL, detail TEXT NOT NULL)'),
+  ]);
 }
 async function dbGet(env, k, fallback) {
   const r = await env.DB.prepare('SELECT v FROM kv WHERE k = ?').bind(k).first();
@@ -52,7 +56,7 @@ async function getEnvData(env, h, now) {
   if (!res.ok) return c?.data ?? null;
   const om = await res.json();
   const data = computeEnv(om, now);
-  await dbPut(env, 'env', { t: now, data, raw: om });
+  await dbPut(env, 'env', { t: now, data });
   return data;
 }
 async function getAlerts(env, h, now) {
@@ -69,8 +73,13 @@ async function getRadarSummary(env, h, now, strikeDistKm) {
   if (env.RADAR_IN_WORKER === 'false') return null;
   const res = await fetch(brightSkyRadarUrl(h.lat, h.lon, 40, now, 25, 90));
   if (!res.ok) return null;
-  const grid = await decodeBrightSky(await res.json(), 40);
-  return analyzeRadar(grid, now, { strikeDistKm });
+  const j = await res.json();
+  // jüngstes gemessenes Bild unverändert (komprimiert) fürs Archiv aufheben
+  const obs = (j.radar || []).filter((r) => Date.parse(r.timestamp) <= now + 150000 && typeof r.precipitation_5 === 'string');
+  const last = obs[obs.length - 1];
+  const frame = last ? { t: Date.parse(last.timestamp), b64: last.precipitation_5, meta: { bbox: j.bbox, latlon_position: j.latlon_position, geometry: j.geometry, distanceKm: 40 } } : null;
+  const grid = await decodeBrightSky(j, 40);
+  return { summary: analyzeRadar(grid, now, { strikeDistKm }), frame };
 }
 
 // ---------- Hauptablauf ----------
@@ -98,13 +107,16 @@ async function pipeline(env, { newSample = null, fetchStation = true } = {}) {
 
   // Radar nur bei Bedarf (Blitze, Regen oder Gewitterlage) – schont das CPU-Budget
   let pre = analyze({ samples, env: envData, alerts, now });
-  let radar = null;
+  let radar = null, radarFrame = null;
   const needRadar = pre.lightning.active || (pre.station.rainRate ?? 0) > 0 || (envData?.potential ?? 0) >= 1;
   if (needRadar) {
     const cached = await dbGet(env, 'radar', null);
     if (cached && now - cached.t < 5 * MIN) radar = cached.data;
     else {
-      try { radar = await getRadarSummary(env, h, now, pre.lightning.nearest10Km ?? pre.lightning.nearestKm); if (radar) await dbPut(env, 'radar', { t: now, data: radar }); }
+      try {
+        const r = await getRadarSummary(env, h, now, pre.lightning.nearest10Km ?? pre.lightning.nearestKm);
+        if (r) { radar = r.summary; radarFrame = r.frame; await dbPut(env, 'radar', { t: now, data: radar }); }
+      }
       catch (e) { errors.push('Radar: ' + e.message); }
     }
   }
@@ -115,6 +127,22 @@ async function pipeline(env, { newSample = null, fetchStation = true } = {}) {
   const { messages, state } = decide(status, st, now, { tz: env.TZ || 'Europe/Berlin', minLevel: +(env.MIN_NOTIFY_LEVEL || 2), quietHours: env.QUIET_HOURS || '' });
   for (const m of messages) { try { await sendNtfy(env, m); } catch (e) { errors.push('ntfy: ' + e.message); } }
   status.sent = messages.map((m) => ({ t: now, title: m.title, priority: m.priority }));
+
+  // Gewitter-Archiv
+  try {
+    const cur = await dbGet(env, 'event_current', null);
+    const r = updateEvent(cur, status, now, { minLevel: +(env.ARCHIVE_MIN_LEVEL || 3), radarFrame });
+    if (r.finished) {
+      const { timeline, frames, radarMeta, ...summary } = r.finished;
+      await env.DB.prepare('INSERT OR REPLACE INTO events (id, start, summary, detail) VALUES (?, ?, ?, ?)').bind(summary.id, summary.start, JSON.stringify(summary), JSON.stringify(r.finished)).run();
+      const m = { title: `📁 Gewitter archiviert (Stufe ${summary.peakLevel})`, message: `${summary.durationMin} min · ${summary.strikesTotal} Blitze · max ${summary.maxRatePerMin}/min · nächster ${summary.nearestKm ?? '–'} km · Böe ${summary.maxGustKmh ?? '–'} km/h · Regen ${summary.rainSumMm ?? '–'} mm`, priority: 2, tags: ['card_file_box'] };
+      await sendNtfy(env, m).catch(() => {});
+      status.sent.push({ t: now, title: m.title, priority: 2 });
+    }
+    if (r.ev) await dbPut(env, 'event_current', r.ev);
+    else if (cur) await env.DB.prepare("DELETE FROM kv WHERE k = 'event_current'").run();
+    status.event = r.ev ? { id: r.ev.id, start: r.ev.start, strikesTotal: r.ev.strikesTotal, peakLevel: r.ev.peakLevel, frames: r.ev.frames.length } : null;
+  } catch (e) { errors.push('Archiv: ' + e.message); }
 
   const log = (await dbGet(env, 'log', [])).concat(status.sent).slice(-50);
   await Promise.all([dbPut(env, 'samples', samples), dbPut(env, 'notify', state), dbPut(env, 'status', status), messages.length ? dbPut(env, 'log', log) : null]);
@@ -138,7 +166,7 @@ export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
     const p = url.pathname;
-    if (req.method === 'OPTIONS') return new Response(null, { headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'x-stormtrace-token, content-type', 'access-control-allow-methods': 'GET, POST' } });
+    if (req.method === 'OPTIONS') return new Response(null, { headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'x-stormtrace-token, content-type', 'access-control-allow-methods': 'GET, POST, DELETE' } });
 
     // Direkt-Upload der Station (Ecowitt-Protokoll). Pfad enthält den geheimen Token.
     if (p.startsWith('/ingest/')) {
@@ -175,6 +203,30 @@ export default {
         const cfg = await dbGet(env, 'home_config', null);
         const h = await home(env).catch(() => null);
         return json({ home: h, source: cfg ? 'app' : env.HOME_LAT ? 'secret' : h ? 'ecowitt' : null, canEdit: !!env.APP_TOKEN });
+      }
+      if (p === '/api/events') {
+        const r = await env.DB.prepare('SELECT summary FROM events ORDER BY start DESC LIMIT 200').all();
+        return json({ events: r.results.map((x) => JSON.parse(x.summary)) });
+      }
+      const em = /^\/api\/events\/([\w-]+)$/.exec(p);
+      if (em) {
+        const row = await env.DB.prepare('SELECT summary, detail FROM events WHERE id = ?').bind(em[1]).first();
+        if (!row) return json({ error: 'nicht gefunden' }, 404);
+        if (req.method === 'GET') return json(JSON.parse(row.detail));
+        if (!env.APP_TOKEN) return json({ error: 'Zum Ändern muss ein APP_TOKEN gesetzt sein.' }, 403);
+        if (req.method === 'DELETE') { await env.DB.prepare('DELETE FROM events WHERE id = ?').bind(em[1]).run(); return json({ ok: true }); }
+        if (req.method === 'POST') {
+          // eigene Beobachtungen nachtragen: gemessener Hagel, Schäden, Notiz
+          const b = await req.json().catch(() => ({}));
+          const patch = {
+            hailMeasuredCm: b.hailMeasuredCm === '' || b.hailMeasuredCm == null ? null : Math.max(0, Math.min(20, Number(b.hailMeasuredCm))),
+            damage: b.damage ? String(b.damage).slice(0, 300) : null,
+            note: b.note ? String(b.note).slice(0, 1000) : null,
+          };
+          const summary = { ...JSON.parse(row.summary), ...patch }, detail = { ...JSON.parse(row.detail), ...patch };
+          await env.DB.prepare('UPDATE events SET summary = ?, detail = ? WHERE id = ?').bind(JSON.stringify(summary), JSON.stringify(detail), em[1]).run();
+          return json({ ok: true, event: summary });
+        }
       }
       if (p === '/api/history') return json({ samples: await dbGet(env, 'samples', []), log: await dbGet(env, 'log', []) });
       if (p === '/api/radar') {
