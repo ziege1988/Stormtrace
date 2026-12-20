@@ -63,6 +63,14 @@ test('Bright-Sky-Dekodierung (komprimiert, little endian)', async () => {
   assert.equal(g.frames[0].data[7], 2100);
 });
 
+test('RADOLAN-Gittergeometrie: Pixelgröße und Drehung', async () => {
+  const { gridGeometry } = await import('../../public/shared/radar-core.js');
+  // echte Ecken eines Bright-Sky-Ausschnitts um Frankfurt (201 x 201 Pixel)
+  const geo = gridGeometry({ coordinates: [[[7.29396, 50.93945], [7.41667, 49.22995], [10.01687, 49.26809], [10.01767, 50.97982]]] }, 201, 201);
+  assert.ok(geo.kmPerPx > 0.93 && geo.kmPerPx < 0.97, `kmPerPx ${geo.kmPerPx}`);
+  assert.ok(geo.rotDeg < 0 && geo.rotDeg > -4, `rot ${geo.rotDeg}`);
+});
+
 test('SHIP / Hagelklassen plausibel', () => {
   const s = shipIndex({ cape: 2500, mr: 12, lr75: 7.5, t500: -15, shear06: 22, freezingLevel: 3800 });
   assert.ok(s > 1 && s < 3, `ship ${s}`);

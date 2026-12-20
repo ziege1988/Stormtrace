@@ -146,10 +146,11 @@ die Werte, dazu den genauen **Zeitpunkt des letzten Blitzes**:
 
 * **Blitzsensor:** Der AS3935-Sensor (Ecowitt WH57) erfasst nur einen Teil der Blitze und schätzt die Entfernung in groben
   Stufen. Er liefert keine Richtung. Die Richtung kommt deshalb aus der Radar-Fusion.
+* **Ecowitt-Freigabeseite:** `ecowitt.net/home/index?id=…` lädt ihre Daten nur mit Anmeldung. Ohne Schlüssel lässt sie sich nicht maschinell auslesen.
 * **Ecowitt-API-Feldnamen:** Die Feldnamen der Cloud-API (`lightning.distance`, `lightning.count`) konnte ich nicht gegen die
   offizielle Dokumentation prüfen. Der Parser sucht deshalb mehrere Varianten. `/api/debug/ecowitt` zeigt dir die echten Daten.
 * **Hagel und Böen** sind Abschätzungen. SHIP ist für die USA kalibriert und hier nur ein relativer Hinweis. Messungen gibt es nur für Böen an deiner Station.
-* **Radar** (Bright Sky/DWD) deckt Deutschland und die Grenzregionen ab. Die Kacheln sind nur genähert georeferenziert (polarstereografisch auf Karte, Abweichung ≤ ~1–2 km).
+* **Radar** (Bright Sky/DWD) deckt Deutschland und die Grenzregionen ab. Getestet mit echten Live-Daten: Dekodierung, 2-h-Nowcast, Pixelgröße (~0,95 km) und Gitterdrehung werden aus den Eckkoordinaten korrigiert.
 * **CPU-Limit im Gratis-Tarif (10 ms):** Die Radar-Auswertung im Worker ist bewusst klein gehalten (40 km, nur bei Bedarf).
   Erscheinen im Cloudflare-Log „CPU exceeded“-Fehler, setze `RADAR_IN_WORKER = "false"`. Das App-Radar funktioniert dann weiterhin.
 * **Kein Blitzortungsnetz eingebunden:** Blitzortung.org erlaubt keine Fremdnutzung der Daten, eine offizielle Gratis-API gibt es nicht.

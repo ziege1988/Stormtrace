@@ -72,12 +72,35 @@ export async function decodeBrightSky(json, distanceKm) {
   }
   frames.sort((a, b) => a.t - b.t);
   const pos = json.latlon_position || { x: (w - 1) / 2, y: (h - 1) / 2 };
-  return { w, h, home: { x: pos.x, y: pos.y }, frames };
+  return { w, h, home: { x: pos.x, y: pos.y }, frames, ...gridGeometry(json.geometry, w, h) };
+}
+
+const R_EARTH = 6371;
+function distKmLL(a, b) {
+  const r = Math.PI / 180, dLat = (b[1] - a[1]) * r, dLon = (b[0] - a[0]) * r;
+  const q = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin(dLon / 2) ** 2;
+  return 2 * R_EARTH * Math.asin(Math.sqrt(q));
+}
+
+// Ecken des (polarstereografischen) RADOLAN-Ausschnitts -> Pixelgröße und Drehung gegenüber geografisch Nord
+export function gridGeometry(geometry, w, h) {
+  const pts = geometry?.coordinates?.[0];
+  if (!Array.isArray(pts) || pts.length < 4) return { kmPerPx: 1, rotDeg: 0, corners: null };
+  const byLat = [...pts.slice(0, 4)].sort((a, b) => b[1] - a[1]);
+  const [tl, tr] = byLat.slice(0, 2).sort((a, b) => a[0] - b[0]);
+  const [bl, br] = byLat.slice(2, 4).sort((a, b) => a[0] - b[0]);
+  const kmPerPx = (distKmLL(tl, bl) + distKmLL(tr, br)) / 2 / Math.max(1, h - 1);
+  // Gitter-Nord (bl -> tl) relativ zu geografisch Nord
+  const mid = ((tl[1] + bl[1]) / 2) * Math.PI / 180;
+  const dx = (tl[0] - bl[0]) * Math.cos(mid), dy = tl[1] - bl[1];
+  const rotDeg = (Math.atan2(dx, dy) * 180) / Math.PI;
+  return { kmPerPx, rotDeg, corners: { tl, tr, bl, br } };
 }
 
 // Zellen (zusammenhängende Pixel ≥ Schwelle) finden – 4er-Nachbarschaft, iterativ
 export function findCells(grid, frame, thresholdMmH = 20, maxDistKm = 80) {
   const { w, h, home } = grid; const d = frame.data;
+  const k = grid.kmPerPx || 1, rot = grid.rotDeg || 0;
   const thr = Math.ceil((thresholdMmH * 100) / 12);
   const seen = new Uint8Array(w * h); const cells = [];
   for (let i = 0; i < w * h; i++) {
@@ -87,7 +110,7 @@ export function findCells(grid, frame, thresholdMmH = 20, maxDistKm = 80) {
     while (stack.length) {
       const j = stack.pop(); const x = j % w, y = (j - x) / w;
       const wt = d[j]; n++; sx += x * wt; sy += y * wt; sw += wt; if (wt > max) max = wt;
-      const dist = Math.hypot(x - home.x, y - home.y); if (dist < minDist) minDist = dist;
+      const dist = Math.hypot(x - home.x, y - home.y) * k; if (dist < minDist) minDist = dist;
       for (const k of [j - 1, j + 1, j - w, j + w]) {
         if (k < 0 || k >= w * h || seen[k] || d[k] < thr) continue;
         if ((k === j - 1 && x === 0) || (k === j + 1 && x === w - 1)) continue;
@@ -97,15 +120,16 @@ export function findCells(grid, frame, thresholdMmH = 20, maxDistKm = 80) {
     if (n < 2) continue;
     const cx = sx / sw, cy = sy / sw;
     const dx = cx - home.x, dy = home.y - cy; // Zeile 0 = Norden
-    const distKm = Math.hypot(dx, dy);
+    const distKm = Math.hypot(dx, dy) * k;
     if (distKm > maxDistKm) continue;
-    cells.push({ x: cx, y: cy, distKm, edgeKm: minDist, bearing: (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360, areaKm2: n, maxMmH: RATE(max) });
+    cells.push({ x: cx, y: cy, distKm, edgeKm: minDist, bearing: (Math.atan2(dx, dy) * 180 / Math.PI + rot + 360) % 360, areaKm2: Math.round(n * k * k), maxMmH: RATE(max) });
   }
   return cells.sort((a, b) => a.edgeKm - b.edgeKm);
 }
 
-function maxNear(grid, frame, radiusKm) {
+function maxNear(grid, frame, radiusKmIn) {
   const { w, h, home } = grid; let m = 0;
+  const radiusKm = radiusKmIn / (grid.kmPerPx || 1);
   const r = Math.ceil(radiusKm);
   for (let y = Math.max(0, Math.floor(home.y - r)); y <= Math.min(h - 1, Math.ceil(home.y + r)); y++)
     for (let x = Math.max(0, Math.floor(home.x - r)); x <= Math.min(w - 1, Math.ceil(home.x + r)); x++)
@@ -138,10 +162,12 @@ export function analyzeRadar(grid, now = Date.now(), { strikeDistKm = null } = {
     const prev = [...obs].reverse().find((f) => latest.t - f.t >= 10 * 60000 && latest.t - f.t <= 25 * 60000);
     if (prev) {
       const pc = findCells(grid, prev, 20, 120);
-      const cand = pc.map((c) => ({ c, d: Math.hypot(c.x - stormCell.x, c.y - stormCell.y) })).filter((o) => o.d <= 25).sort((a, b) => a.d - b.d)[0];
+      const cand = pc.map((c) => ({ c, d: Math.hypot(c.x - stormCell.x, c.y - stormCell.y) * (grid.kmPerPx || 1) })).filter((o) => o.d <= 25).sort((a, b) => a.d - b.d)[0];
       if (cand) {
         const dtH = (latest.t - prev.t) / 3600000;
-        const u = (stormCell.x - cand.c.x) / dtH, v = (cand.c.y - stormCell.y) / dtH; // km/h
+        const k = grid.kmPerPx || 1, rr = ((grid.rotDeg || 0) * Math.PI) / 180;
+        const ug = ((stormCell.x - cand.c.x) * k) / dtH, vg = ((cand.c.y - stormCell.y) * k) / dtH; // km/h im Gitter
+        const u = ug * Math.cos(rr) + vg * Math.sin(rr), v = -ug * Math.sin(rr) + vg * Math.cos(rr);
         const speed = Math.hypot(u, v);
         // Annäherungsgeschwindigkeit = Abnahme der Entfernung zum Zuhause
         const closing = (cand.c.distKm - stormCell.distKm) / dtH;

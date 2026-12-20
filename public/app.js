@@ -199,12 +199,28 @@ function updateOverlays() {
   }
 }
 
-function frameCanvas(grid, frame) {
-  const cv = document.createElement('canvas'); cv.width = grid.w; cv.height = grid.h;
-  const g = cv.getContext('2d'); const img = g.createImageData(grid.w, grid.h);
-  for (let i = 0; i < frame.data.length; i++) {
-    const col = frame.data[i] ? rateColor(RATE(frame.data[i])) : null;
-    if (col) img.data.set(col, i * 4);
+// Rasterbild erzeugen. Mit Eckkoordinaten (echtes DWD-Raster) wird jedes Pixel in ein
+// Längen-/Breitengitter umprojiziert, damit die leichte Drehung des RADOLAN-Gitters stimmt.
+function frameCanvas(grid, frame, box) {
+  const cv = document.createElement('canvas'); const g = cv.getContext('2d');
+  if (!box) {
+    cv.width = grid.w; cv.height = grid.h; const img = g.createImageData(grid.w, grid.h);
+    for (let i = 0; i < frame.data.length; i++) { const col = frame.data[i] ? rateColor(RATE(frame.data[i])) : null; if (col) img.data.set(col, i * 4); }
+    g.putImageData(img, 0, 0); return cv.toDataURL();
+  }
+  const W = Math.round(grid.w * 1.15), H = Math.round(grid.h * 1.15); cv.width = W; cv.height = H;
+  const img = g.createImageData(W, H); const { tl, tr, bl, br } = grid.corners;
+  for (let y = 0; y < grid.h; y++) {
+    const v = y / (grid.h - 1);
+    for (let x = 0; x < grid.w; x++) {
+      const val = frame.data[y * grid.w + x]; if (!val) continue;
+      const col = rateColor(RATE(val)); if (!col) continue;
+      const u = x / (grid.w - 1);
+      const lon = (1 - v) * ((1 - u) * tl[0] + u * tr[0]) + v * ((1 - u) * bl[0] + u * br[0]);
+      const lat = (1 - v) * ((1 - u) * tl[1] + u * tr[1]) + v * ((1 - u) * bl[1] + u * br[1]);
+      const px = Math.round(((lon - box.w) / (box.e - box.w)) * (W - 1)), py = Math.round(((box.n - lat) / (box.n - box.s)) * (H - 1));
+      for (const [ox, oy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const qx = px + ox, qy = py + oy; if (qx < W && qy < H) img.data.set(col, (qy * W + qx) * 4); }
+    }
   }
   g.putImageData(img, 0, 0); return cv.toDataURL();
 }
@@ -214,10 +230,16 @@ function showFrame(i) {
   const grid = state.grid, s = state.status; if (!grid || !grid.frames[i]) return;
   frameIdx = i; $('slider').value = String(i);
   const f = grid.frames[i];
-  let url = frameCache.get(f); if (!url) { url = frameCanvas(grid, f); frameCache.set(f, url); }
-  const h = s.home;
-  const sw = kmToLatLng(h, -grid.home.x - 0.5, -(grid.h - 1 - grid.home.y) - 0.5);
-  const ne = kmToLatLng(h, grid.w - 1 - grid.home.x + 0.5, grid.home.y + 0.5);
+  const h = s.home; let sw, ne, box = null;
+  if (grid.corners) {
+    const c = Object.values(grid.corners);
+    box = { w: Math.min(...c.map((p) => p[0])), e: Math.max(...c.map((p) => p[0])), s: Math.min(...c.map((p) => p[1])), n: Math.max(...c.map((p) => p[1])) };
+    sw = [box.s, box.w]; ne = [box.n, box.e];
+  } else {
+    sw = kmToLatLng(h, -grid.home.x - 0.5, -(grid.h - 1 - grid.home.y) - 0.5);
+    ne = kmToLatLng(h, grid.w - 1 - grid.home.x + 0.5, grid.home.y + 0.5);
+  }
+  let url = frameCache.get(f); if (!url) { url = frameCanvas(grid, f, box); frameCache.set(f, url); }
   if (!overlay) overlay = L.imageOverlay(url, [sw, ne], { opacity: 0.85 }).addTo(map);
   else { overlay.setUrl(url); overlay.setBounds(L.latLngBounds(sw, ne)); }
   const fc = f.t > s.updated + 2.5 * MIN;
