@@ -1,0 +1,112 @@
+// Benachrichtigungslogik (rein, testbar) + Versand über ntfy (kostenlos, iOS/Android/Mac).
+
+const MIN = 60000;
+export const LEVEL_TO_PRIORITY = [1, 2, 3, 4, 5, 5];
+const SEV_PRIO = { minor: 3, moderate: 4, severe: 5, extreme: 5 };
+
+export function fmtTime(ms, tz = 'Europe/Berlin') {
+  return new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: tz }).format(ms);
+}
+function localHour(ms, tz) {
+  const parts = new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: tz }).formatToParts(ms);
+  return Number(parts.find((p) => p.type === 'hour').value);
+}
+function localDay(ms, tz) {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: tz }).format(ms);
+}
+function inQuietHours(ms, spec, tz) {
+  if (!spec) return false; const m = /^(\d{1,2})-(\d{1,2})$/.exec(spec); if (!m) return false;
+  const h = localHour(ms, tz), a = +m[1], b = +m[2];
+  return a <= b ? h >= a && h < b : h >= a || h < b;
+}
+
+export function stormDetails(s, tz) {
+  const L = s.lightning, lines = [];
+  if (L.active) {
+    let l = `⚡ Blitze: nächster ${L.nearest10Km ?? L.nearestKm} km, ${L.strikes10} in 10 min (${L.trend})`;
+    if (L.approach.state !== 'unbekannt' && L.approach.state !== 'zu wenig Daten') l += `, ${L.approach.state}${L.approach.speedKmh ? ` (${Math.abs(L.approach.speedKmh)} km/h)` : ''}`;
+    lines.push(l);
+  }
+  if (s.radar?.stormCell) {
+    const c = s.radar.stormCell;
+    lines.push(`📡 Zelle ${c.distKm} km ${['N', 'NO', 'O', 'SO', 'S', 'SW', 'W', 'NW'][Math.round(c.bearing / 45) % 8]}, Kern ${c.maxMmH} mm/h${s.radar.motion ? `, zieht mit ${s.radar.motion.speedKmh} km/h` : ''}`);
+  }
+  if (s.eta && s.eta.minutes <= 180) lines.push(`⏱ Ankunft ca. ${fmtTime(s.eta.at, tz)} (in ${s.eta.minutes} min, ${s.eta.source})`);
+  if (s.hail.maxCm >= 1) lines.push(`🧊 Hagel: ${s.hail.label}`);
+  if (s.gust.expectedKmh >= 50) lines.push(`💨 Böen: bis ~${s.gust.expectedKmh} km/h (${s.gust.label})`);
+  if ((s.station.rainRate ?? 0) >= 5) lines.push(`🌧 Regen: ${s.station.rainRate} mm/h`);
+  return lines.join('\n');
+}
+
+// Entscheidet anhand des neuen Status und des gespeicherten Zustands, welche Meldungen rausgehen.
+export function decide(s, st = {}, now = Date.now(), cfg = {}) {
+  const tz = cfg.tz || 'Europe/Berlin';
+  const minLevel = cfg.minLevel ?? 2;
+  st = { notifiedLevel: 0, notifiedAt: 0, gustNotified: 0, jumpAt: 0, outflowAt: 0, imminentSent: false, alertIds: [], outlookDay: null, ...st };
+  const msgs = [];
+  const L = s.lightning;
+  const push = (m) => msgs.push({ tags: [], ...m });
+
+  // 1) Eskalation
+  if (s.level > st.notifiedLevel && s.level >= minLevel) {
+    push({ title: `${s.emoji} ${s.levelName}: ${s.headline}`, message: stormDetails(s, tz) || s.reasons.join('\n'), priority: LEVEL_TO_PRIORITY[s.level], tags: ['zap', s.level >= 4 ? 'rotating_light' : 'warning'], kind: 'level' });
+    st.notifiedLevel = s.level; st.notifiedAt = now;
+  }
+  // 2) Gewitter unmittelbar bevorstehend
+  if (s.eta && s.eta.minutes <= 15 && L.active && !st.imminentSent && s.level >= 3) {
+    push({ title: `⏱ Gewitter in ~${s.eta.minutes} min da`, message: stormDetails(s, tz), priority: 5, tags: ['hourglass'], kind: 'imminent' });
+    st.imminentSent = true;
+  }
+  // 3) Gemessene Sturmböe
+  const g = s.gust.measuredKmh ?? 0;
+  if (g >= 60 && g >= st.gustNotified + 10) {
+    push({ title: `💨 Sturmböe gemessen: ${g} km/h`, message: `Deine Station hat eine Böe von ${g} km/h registriert.`, priority: g >= 75 ? 5 : 4, tags: ['dash'], kind: 'gust' });
+    st.gustNotified = g;
+  }
+  // 4) Blitzsprung
+  if (L.jump && now - st.jumpAt > 30 * MIN && L.nearestKm != null && L.nearestKm <= 30) {
+    push({ title: '⚡ Gewitter verstärkt sich rasch', message: `Blitzrate sprunghaft gestiegen (${L.strikesPrev10} → ${L.strikes10} in 10 min). Erhöhtes Risiko für Hagel und Sturmböen.`, priority: 4, tags: ['chart_with_upwards_trend'], kind: 'jump' });
+    st.jumpAt = now;
+  }
+  // 5) Böenfront an der Station
+  if (s.station.outflow && L.active && now - st.outflowAt > 30 * MIN) {
+    push({ title: '🌪 Böenfront erreicht dich', message: `Druck +${s.station.pressJump} hPa, Temperatur −${s.station.tempDrop} °C in kurzer Zeit. Fenster schließen, Gegenstände sichern!`, priority: 5, tags: ['warning'], kind: 'outflow' });
+    st.outflowAt = now;
+  }
+  // 6) Offizielle DWD-Warnungen
+  for (const a of s.alerts || []) {
+    if (st.alertIds.includes(a.id)) continue;
+    push({ title: `DWD: ${a.headline || a.event}`, message: (a.description || '').slice(0, 600), priority: SEV_PRIO[a.severity] || 3, tags: ['loudspeaker'], kind: 'dwd' });
+  }
+  st.alertIds = (s.alerts || []).map((a) => a.id);
+
+  // 7) Entwarnung (30/30-Regel) bzw. stilles Zurücksetzen
+  if (st.notifiedLevel >= 2 && !L.active && s.level <= 1) {
+    push({ title: '✅ Entwarnung', message: 'Seit 30 Minuten keine Blitze mehr im Umkreis von 40 km.', priority: 2, tags: ['white_check_mark'], kind: 'allclear' });
+    st.notifiedLevel = s.level; st.notifiedAt = now; st.gustNotified = 0; st.imminentSent = false;
+  } else if (s.level < st.notifiedLevel && now - st.notifiedAt > 30 * MIN) {
+    st.notifiedLevel = s.level; st.notifiedAt = now;
+  }
+
+  // 8) Tagesausblick am Morgen
+  const day = localDay(now, tz), hr = localHour(now, tz);
+  if (s.env && s.env.potential >= 2 && hr >= 7 && hr < 10 && st.outlookDay !== day) {
+    const e = s.env;
+    push({ title: `🌩 Gewitterausblick: Potenzial ${e.potentialLabel} (${e.probability} %)`,
+      message: [`Organisation: ${e.organisation}`, `CAPE bis ${e.capeMax12} J/kg, Scherung ${e.shear06 ?? '–'} m/s`, e.stormMotion ? `Zugrichtung: aus ${e.stormMotion.fromName} mit ~${e.stormMotion.speedKmh} km/h` : null, `Hagel: ${e.hail.label}`, `Böen: bis ~${e.gustPotentialKmh} km/h`].filter(Boolean).join('\n'),
+      priority: e.potential >= 3 ? 3 : 2, tags: ['crystal_ball'], kind: 'outlook' });
+    st.outlookDay = day;
+  }
+
+  const quiet = inQuietHours(now, cfg.quietHours, tz);
+  return { messages: quiet ? msgs.filter((m) => m.priority >= 4) : msgs, state: st };
+}
+
+export async function sendNtfy(env, m) {
+  if (!env.NTFY_TOPIC) return false;
+  const server = (env.NTFY_SERVER || 'https://ntfy.sh').replace(/\/$/, '');
+  const body = { topic: env.NTFY_TOPIC, title: m.title, message: m.message || ' ', priority: m.priority, tags: m.tags };
+  if (env.APP_URL) body.click = env.APP_URL;
+  const res = await fetch(server, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  return res.ok;
+}

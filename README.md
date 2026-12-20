@@ -1,0 +1,164 @@
+# ⚡ Stormtrace – Gewitterwarnung mit eigener Wetterstation
+
+Stormtrace verbindet deine **Ecowitt-Station mit Blitzsensor (bis 40 km)** mit kostenlosen Diensten
+(DWD-Radar, amtliche DWD-Warnungen, Open-Meteo). Es berechnet eine **Warnstufe 0–5**, einen
+**Intensitätsindex 0–100**, die **voraussichtliche Ankunftszeit**, **Hagelgröße** und **Böen** und
+schickt Warnungen mit passender Priorität aufs Handy und auf den Mac.
+
+**Laufende Kosten: 0 €.** Alle Bausteine nutzen Gratis-Tarife ohne Kreditkarte.
+
+---
+
+## Was du bekommst
+
+| Baustein | Wofür | Kosten |
+|---|---|---|
+| **Cloudflare Worker** (`worker/`) | Prüft alle 2 min deine Station, wertet aus und verschickt Warnungen, auch wenn Handy und Mac aus sind | Gratis-Tarif |
+| **App (PWA)** (`public/`) | Handy-App (iPhone/Android) und Mac-Fenster: Status, Radar, Blitzverlauf, Gewitterlage | wird vom Worker ausgeliefert |
+| **ntfy** | Push-Benachrichtigungen mit Priorität 1–5 (iOS, Android, Mac/Web) | kostenlos |
+| **Scriptable-Widget** (`widgets/scriptable/`) | iPhone-Home- und Sperrbildschirm, unter macOS 14+ auch auf dem Mac-Schreibtisch | kostenlose App |
+| **SwiftBar-Plugin** (`widgets/swiftbar/`) | Mac-Menüleiste: `⚡ 8 km · 16′` | kostenlos |
+| **Übersicht-Widget** (`widgets/uebersicht/`) | Mac-Desktop-Widget | kostenlos |
+
+### Datenquellen
+
+| Quelle | Daten | Hinweis |
+|---|---|---|
+| Deine Ecowitt-Station | Blitzentfernung, Blitzzähler, Böen, Wind, Druck, Temperatur, Regenrate | Cloud-API v3 oder Direkt-Upload |
+| DWD RADOLAN über [Bright Sky](https://brightsky.dev) | Radar, 1 km, alle 5 min, **Nowcast bis +2 h** | nur Deutschland und Randgebiete |
+| DWD-Warnungen über Bright Sky | Amtliche Warnungen für deinen Standort | |
+| [Open-Meteo](https://open-meteo.com) | CAPE, Lifted Index, Scherung, Höhenwind, Nullgradgrenze, Modellböen | |
+
+---
+
+## So rechnet Stormtrace
+
+* **Blitzrate und Trend:** Aus dem Blitzzähler der Station ergeben sich die Blitze pro 10, 30 und 60 Minuten.
+  Steigt die Rate sprunghaft (z. B. 4 → 25 in 10 min), meldet Stormtrace einen **Blitzsprung**.
+  Ein Blitzsprung kündigt oft Hagel oder Sturmböen an.
+* **Annäherung:** Eine lineare Regression der Blitzentfernung über die Zeit liefert Geschwindigkeit und Ankunftszeit.
+* **Eigenes Radar mit Fusion:** Dein Sensor misst nur die *Entfernung*, keine Richtung. Stormtrace legt diesen
+  Entfernungsring über das DWD-Radar und sucht die Gewitterzelle, die dazu passt. So entsteht die
+  **Richtung**. Diese Zelle wird über mehrere Radarbilder verfolgt (Zuggeschwindigkeit und -richtung).
+  Der DWD-Nowcast zeigt zusätzlich, wann Starkregen dein Zuhause erreicht.
+* **Ankunftszeit:** Bis zu drei unabhängige Schätzungen: Radar-Nowcast, Radar-Zellverfolgung und Blitzentfernung.
+  Stimmen sie überein, gilt die Sicherheit als hoch.
+* **Böenfront-Erkennung an deiner Station:** Steigt der Druck sprunghaft („Gewitternase“, ≥ 1,2 hPa) und fällt die Temperatur deutlich (≥ 3 °C),
+  kommt die Böenfront gerade an.
+* **Hagel (Schätzung):** Significant Hail Parameter (SHIP) aus Open-Meteo-Profilen. Hinzu kommen Live-Hinweise:
+  Temperatursturz bei Starkregen, Blitzsprung und sehr starke Radarkerne.
+* **Böen (Schätzung):** Modellböen, Gewitterenergie (CAPE) und die an deiner Station gemessenen Böen.
+* **Entwarnung** nach der 30/30-Regel: 30 Minuten ohne Blitz.
+
+### Warnstufen und Push-Priorität
+
+| Stufe | Bedeutung | Auslöser (Auszug) | ntfy-Priorität |
+|---|---|---|---|
+| 0 🟢 | Keine Gefahr | – | – |
+| 1 🟡 | Gewitterlage möglich | Gewitterwahrscheinlichkeit ≥ 40 % | 2 (leise) |
+| 2 🟠 | Gewitter in der Region | Blitze ≤ 40 km | 3 |
+| 3 🟠 | Gewitter in der Nähe | Blitze ≤ 15 km, Annäherung mit Ankunft ≤ 45 min, Böen ≥ 60 km/h | 4 (hoch) |
+| 4 🔴 | Unwettergefahr | Blitze ≤ 8 km, Blitzsprung, Böen ≥ 75 km/h, Hagel ≥ 2 cm, DWD „schwer“ | 5 (dringend) |
+| 5 🟣 | Extreme Gefahr | Blitze ≤ 3 km bei hoher Rate, Böen ≥ 100 km/h, Hagel ≥ 4 cm, DWD „extrem“ | 5 (dringend) |
+
+### Beispiel-Benachrichtigungen
+
+```
+🌩 Gewitterausblick: Potenzial hoch (65 %)               [Priorität 3, morgens 7–10 Uhr]
+Organisation: Multizellen / Linien
+CAPE bis 1600 J/kg, Scherung 14 m/s
+Zugrichtung: aus WSW mit ~40 km/h
+Hagel: Hagel 1–3 cm möglich
+Böen: bis ~80 km/h
+
+🟠 Gewitter in der Nähe: Blitze in 14 km · nähert sich · Ankunft ~24 min    [Priorität 4]
+⚡ Blitze: nächster 14 km, 23 in 10 min (zunehmend), nähert sich (35 km/h)
+📡 Zelle 15 km SW, Kern 64 mm/h, zieht mit 41 km/h
+⏱ Ankunft ca. 17:42 (in 24 min, Radar-Nowcast (Starkregenkern))
+🧊 Hagel: Hagel 1–3 cm möglich
+💨 Böen: bis ~80 km/h (schwerer Sturm)
+
+⚡ Gewitter verstärkt sich rasch                                     [Priorität 4]
+🌪 Böenfront erreicht dich – Druck +2,1 hPa, Temperatur −6 °C        [Priorität 5]
+💨 Sturmböe gemessen: 82 km/h                                        [Priorität 5]
+✅ Entwarnung – seit 30 Minuten keine Blitze mehr                    [Priorität 2]
+```
+
+---
+
+## Einrichtung (ca. 30 Minuten, einmalig)
+
+### 1. Ecowitt-Zugang erzeugen (geht am Handy)
+Siehe [docs/ECOWITT-ZUGANG.md](docs/ECOWITT-ZUGANG.md). Danach hast du drei Werte: **Application Key**, **API Key** und die **MAC-Adresse**.
+
+### 2. ntfy einrichten (Push)
+1. App **ntfy** installieren (iOS App Store, Google Play oder F-Droid).
+2. „+“ antippen und ein Thema abonnieren, zum Beispiel `stormtrace-<langer-zufallstext>`.
+   Wer den Namen kennt, kann mitlesen. Wähle ihn deshalb lang und zufällig.
+3. Optional am Mac: https://ntfy.sh/app im Browser öffnen, Thema abonnieren und Benachrichtigungen erlauben.
+
+### 3. Worker bei Cloudflare (gratis) veröffentlichen
+Dafür brauchst du einen Rechner mit Node.js, also deinen Mac.
+```bash
+git clone <dieses-repo> && cd Stormtrace/worker
+npm install
+npx wrangler login                       # kostenloses Cloudflare-Konto
+npx wrangler d1 create stormtrace        # ausgegebene database_id in wrangler.toml eintragen
+npx wrangler secret put ECOWITT_APP_KEY
+npx wrangler secret put ECOWITT_API_KEY
+npx wrangler secret put ECOWITT_MAC
+npx wrangler secret put NTFY_TOPIC       # dein Thema aus Schritt 2
+npx wrangler secret put APP_TOKEN        # beliebiges Passwort für App und Widgets
+npx wrangler deploy
+```
+In `wrangler.toml` kannst du `HOME_LAT` und `HOME_LON` eintragen. Bleiben die Felder leer, nimmt Stormtrace die Koordinaten aus deinem Ecowitt-Gerät.
+Nach dem Deploy erhältst du eine Adresse wie `https://stormtrace.<name>.workers.dev`. Trage sie als `APP_URL` ein
+und deploye noch einmal. Dann öffnet ein Tipp auf die Benachrichtigung direkt die App.
+
+Prüfen:
+* `https://…workers.dev/api/debug/ecowitt?token=<APP_TOKEN>` zeigt die Rohdaten deiner Station und die erkannten Werte.
+* In der App: ⚙︎ → Token eintragen → „Test-Benachrichtigung“.
+
+### 4. App aufs Handy und auf den Mac
+* **iPhone:** Adresse in Safari öffnen → Teilen → „Zum Home-Bildschirm“.
+* **Android:** in Chrome öffnen → „App installieren“.
+* **Mac:** in Safari öffnen → Ablage → „Zum Dock hinzufügen“ (ab macOS 14).
+* In der App über ⚙︎ das Token eintragen. Solange keine Verbindung besteht, zeigt die App eine **Demo** mit einem simulierten Unwetter.
+
+### 5. Widgets
+* **iPhone und Mac-Schreibtisch:** App *Scriptable* installieren, Inhalt von `widgets/scriptable/Stormtrace.js` einfügen, Adresse und Token eintragen.
+  Ab macOS 14 lässt sich das iPhone-Widget über „Widgets bearbeiten“ auch auf den Mac-Schreibtisch legen.
+* **Mac-Menüleiste:** [SwiftBar](https://swiftbar.app) installieren und `widgets/swiftbar/stormtrace.1m.sh` in den Plugin-Ordner legen.
+* **Mac-Desktop (Alternative):** [Übersicht](https://tracesof.net/uebersicht/) mit `widgets/uebersicht/stormtrace.jsx`.
+
+### 6. Optional: schnellere Daten per Direkt-Upload
+Über die Cloud-API kommen neue Stationswerte etwa im Minutentakt an. Beim Direkt-Upload schickt die Station selbst
+die Werte, dazu den genauen **Zeitpunkt des letzten Blitzes**:
+1. `npx wrangler secret put INGEST_TOKEN` (langer Zufallstext).
+2. In der App **WS View Plus** → Gerät → *Weather Services* → *Customized*: Protokoll **Ecowitt**,
+   Server `stormtrace.<name>.workers.dev`, Pfad `/ingest/<INGEST_TOKEN>`, Port 80, Intervall 60 s (kleinster Wert).
+3. ⚠ **Nicht getestet:** Die Ecowitt-Gateways senden nur per HTTP. Ob `workers.dev` HTTP ohne Umleitung annimmt, ist nicht belegt.
+   Falls nicht, bleibt die Cloud-API aktiv. Stormtrace schaltet automatisch zurück.
+
+---
+
+## Grenzen und offene Punkte (ehrlich)
+
+* **Blitzsensor:** Der AS3935-Sensor (Ecowitt WH57) erfasst nur einen Teil der Blitze und schätzt die Entfernung in groben
+  Stufen. Er liefert keine Richtung. Die Richtung kommt deshalb aus der Radar-Fusion.
+* **Ecowitt-API-Feldnamen:** Die Feldnamen der Cloud-API (`lightning.distance`, `lightning.count`) konnte ich nicht gegen die
+  offizielle Dokumentation prüfen. Der Parser sucht deshalb mehrere Varianten. `/api/debug/ecowitt` zeigt dir die echten Daten.
+* **Hagel und Böen** sind Abschätzungen. SHIP ist für die USA kalibriert und hier nur ein relativer Hinweis. Messungen gibt es nur für Böen an deiner Station.
+* **Radar** (Bright Sky/DWD) deckt Deutschland und die Grenzregionen ab. Die Kacheln sind nur genähert georeferenziert (polarstereografisch auf Karte, Abweichung ≤ ~1–2 km).
+* **CPU-Limit im Gratis-Tarif (10 ms):** Die Radar-Auswertung im Worker ist bewusst klein gehalten (40 km, nur bei Bedarf).
+  Erscheinen im Cloudflare-Log „CPU exceeded“-Fehler, setze `RADAR_IN_WORKER = "false"`. Das App-Radar funktioniert dann weiterhin.
+* **Kein Blitzortungsnetz eingebunden:** Blitzortung.org erlaubt keine Fremdnutzung der Daten, eine offizielle Gratis-API gibt es nicht.
+  Die MTG-Blitzdaten von EUMETSAT wären eine mögliche spätere Ergänzung.
+* Stormtrace **ersetzt keine amtlichen Warnungen**.
+
+## Entwicklung
+```bash
+npm test          # Tests der Analyse (Blitz, Radar, Hagel, Benachrichtigungen, Ecowitt-Parser)
+cd worker && npx wrangler dev --test-scheduled   # lokal, Cron auslösen über /__scheduled
+```
+Struktur: `public/shared/` enthält die reine Analyse-Logik, die Worker, App und Tests gemeinsam nutzen.

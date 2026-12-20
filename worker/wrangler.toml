@@ -1,0 +1,37 @@
+name = "stormtrace"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+
+# Alle 2 Minuten prüfen (kostenloser Tarif erlaubt bis zu 5 Cron-Trigger)
+[triggers]
+crons = ["*/2 * * * *"]
+
+# Die App (PWA) wird vom selben Worker ausgeliefert
+[assets]
+directory = "../public"
+binding = "ASSETS"
+
+# Speicher: einmalig anlegen mit  npx wrangler d1 create stormtrace  und die ID hier eintragen
+[[d1_databases]]
+binding = "DB"
+database_name = "stormtrace"
+database_id = "HIER-DIE-D1-ID-EINTRAGEN"
+
+[vars]
+# Standort Zuhause (leer lassen = Koordinaten aus dem Ecowitt-Gerät übernehmen)
+HOME_LAT = ""
+HOME_LON = ""
+HOME_NAME = "Zuhause"
+TZ = "Europe/Berlin"
+# ab welcher Warnstufe gepusht wird (1 = schon Gewitterlage, 2 = Blitze im 40-km-Umkreis)
+MIN_NOTIFY_LEVEL = "2"
+# Ruhezeit: nur Priorität 4–5 (z. B. "23-6"), leer = aus
+QUIET_HOURS = ""
+NTFY_SERVER = "https://ntfy.sh"
+# Adresse der App, wird als Klick-Ziel in Benachrichtigungen verwendet
+APP_URL = ""
+# Auf "false" setzen, falls der Worker das CPU-Limit des Gratis-Tarifs überschreitet
+RADAR_IN_WORKER = "true"
+
+# Geheimnisse (NICHT hier eintragen, sondern mit  npx wrangler secret put NAME):
+#   ECOWITT_APP_KEY, ECOWITT_API_KEY, ECOWITT_MAC, NTFY_TOPIC, APP_TOKEN, INGEST_TOKEN

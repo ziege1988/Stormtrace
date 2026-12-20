@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Stormtrace</title>
+  <meta name="theme-color" content="#0b1020">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Stormtrace">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="bolt">⚡</span> Stormtrace</div>
+    <div class="meta"><span id="place">–</span> · <span id="updated">–</span></div>
+    <button id="btn-settings" class="icon-btn" aria-label="Einstellungen">⚙︎</button>
+  </header>
+
+  <div id="demo-banner" class="banner" hidden>Demo-Modus – simuliertes Gewitter. Echte Daten in den Einstellungen verbinden.</div>
+  <div id="error-banner" class="banner err" hidden></div>
+
+  <main>
+    <section id="hero" class="card hero">
+      <div class="hero-top">
+        <div>
+          <div class="level-name" id="level-name">Lade …</div>
+          <div class="headline" id="headline"></div>
+        </div>
+        <div class="gauge" id="gauge" title="Intensitätsindex 0–100">
+          <svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="42" class="g-bg"/><circle cx="50" cy="50" r="42" class="g-fg" id="gauge-arc"/></svg>
+          <div class="g-val"><b id="score">–</b><small>Index</small></div>
+        </div>
+      </div>
+      <div class="levelbar" id="levelbar"></div>
+      <div class="eta" id="eta" hidden>
+        <div class="eta-label">Voraussichtliche Ankunft</div>
+        <div class="eta-time"><b id="eta-clock">–</b> <span id="eta-min"></span></div>
+        <div class="eta-src" id="eta-src"></div>
+      </div>
+    </section>
+
+    <section class="tiles">
+      <div class="card tile"><h3>⚡ Blitze</h3><div class="big" id="t-light">–</div><div class="sub" id="t-light-sub"></div></div>
+      <div class="card tile"><h3>🧭 Zugbahn</h3><div class="big" id="t-move">–</div><div class="sub" id="t-move-sub"></div></div>
+      <div class="card tile"><h3>🧊 Hagel</h3><div class="big" id="t-hail">–</div><div class="sub" id="t-hail-sub"></div></div>
+      <div class="card tile"><h3>💨 Böen</h3><div class="big" id="t-gust">–</div><div class="sub" id="t-gust-sub"></div></div>
+      <div class="card tile"><h3>🌧 Regen</h3><div class="big" id="t-rain">–</div><div class="sub" id="t-rain-sub"></div></div>
+      <div class="card tile"><h3>🌡 Station</h3><div class="big" id="t-station">–</div><div class="sub" id="t-station-sub"></div></div>
+    </section>
+
+    <section class="card">
+      <div class="sec-head"><h2>Radar</h2><span class="hint">DWD RADOLAN · 1 km · Nowcast bis +2 h</span></div>
+      <div id="map"></div>
+      <div class="timeline">
+        <button id="btn-play" class="icon-btn" aria-label="Abspielen">▶</button>
+        <input id="slider" type="range" min="0" max="0" value="0">
+        <span id="frame-label">–</span>
+      </div>
+      <div class="legend" id="legend"></div>
+      <div class="sub" id="radar-info"></div>
+    </section>
+
+    <section class="card">
+      <div class="sec-head"><h2>Blitzverlauf</h2><span class="hint">letzte 90 min · Entfernung & Rate</span></div>
+      <canvas id="chart" height="180"></canvas>
+    </section>
+
+    <section class="card">
+      <div class="sec-head"><h2>Warum diese Stufe?</h2></div>
+      <ul id="reasons" class="list"></ul>
+    </section>
+
+    <section class="card" id="alerts-card" hidden>
+      <div class="sec-head"><h2>Amtliche Warnungen (DWD)</h2></div>
+      <ul id="alerts" class="list"></ul>
+    </section>
+
+    <section class="card">
+      <div class="sec-head"><h2>Gewitterlage</h2><span class="hint">Open-Meteo · nächste 12 h</span></div>
+      <div class="kv" id="env"></div>
+    </section>
+
+    <footer class="foot">
+      Daten: eigene Ecowitt-Station · DWD via Bright Sky · Open-Meteo · Karten © OpenStreetMap, CARTO.<br>
+      Stormtrace ersetzt keine amtlichen Warnungen. Hagel- und Böenangaben sind Schätzungen.
+    </footer>
+  </main>
+
+  <dialog id="settings">
+    <form method="dialog" class="settings">
+      <h2>Einstellungen</h2>
+      <label>Server-Adresse (Worker)<input id="s-base" placeholder="leer = diese Seite"></label>
+      <label>Zugangs-Token<input id="s-token" type="password" autocomplete="off"></label>
+      <label class="row"><input id="s-demo" type="checkbox"> Demo-Modus</label>
+      <div class="row gap">
+        <button type="button" id="s-test">Test-Benachrichtigung</button>
+        <button type="button" id="s-refresh">Sofort aktualisieren</button>
+      </div>
+      <p class="sub" id="s-msg"></p>
+      <menu><button value="cancel">Abbrechen</button><button id="s-save" value="save" class="primary">Speichern</button></menu>
+    </form>
+  </dialog>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
