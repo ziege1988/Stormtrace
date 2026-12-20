@@ -15,7 +15,8 @@ schickt Warnungen mit passender Priorität aufs Handy und auf den Mac.
 |---|---|---|
 | **Cloudflare Worker** (`worker/`) | Prüft alle 2 min deine Station, wertet aus und verschickt Warnungen, auch wenn Handy und Mac aus sind | Gratis-Tarif |
 | **App (PWA)** (`public/`) | Handy-App (iPhone/Android) und Mac-Fenster: Status, Radar, Blitzverlauf, Gewitterlage | wird vom Worker ausgeliefert |
-| **ntfy** | Push-Benachrichtigungen mit Priorität 1–5 (iOS, Android, Mac/Web) | kostenlos |
+| **Web Push** | Warnungen direkt aus der App auf den Sperrbildschirm (iPhone ab iOS 16.4 als Home-Bildschirm-App, Mac, Android), Dringlichkeit nach Stufe; Schlüssel erzeugt der Server selbst | kostenlos |
+| **ntfy** (optional) | zweiter Push-Weg über die ntfy-App | kostenlos |
 | **Scriptable-Widget** (`widgets/scriptable/`) | iPhone-Home- und Sperrbildschirm, unter macOS 14+ auch auf dem Mac-Schreibtisch | kostenlose App |
 | **SwiftBar-Plugin** (`widgets/swiftbar/`) | Mac-Menüleiste: `⚡ 8 km · 16′` | kostenlos |
 | **Übersicht-Widget** (`widgets/uebersicht/`) | Mac-Desktop-Widget | kostenlos |
@@ -37,9 +38,8 @@ schickt Warnungen mit passender Priorität aufs Handy und auf den Mac.
 
 | Reiter | Inhalt |
 |---|---|
-| **Live** | Von oben nach unten: **Sonar-Radar** (Wohnort in der Mitte, 25/50/100 km, Peilung, umlaufender Sweep, DWD-Radar mit Nowcast +2 h, Blitzring der Station, Zugbahnen aller Zellen mit Vergangenheit und +15/30/45/60 min, Unsicherheitskegel, Rotationsanzeige) · **Höhenwinde** geschichtet mit Windfahnen, Richtung, kn/km/h, Temperatur (jetzt/+3/+6/+9 h) · **Aktuell** (6 Stationswerte) · **Ankunft in … min** mit erwarteten Böen, Hagel, Regen, Blitzrate, Rotation · **Stormchaser-Parameter** (CAPE, LI, CIN, Lapse Rate, Bulk Shear, SRH, SCP, STP, SHIP, LCL …) · ausklappbar: Meteogramm, Bewertung, Meldungen, Zelltabelle |
+| **Live** | Von oben nach unten: **Sonar-Radar** (Wohnort in der Mitte, 25/50/100 km, Peilung, umlaufender Sweep, DWD-Radar mit Nowcast +2 h, Blitzring der Station, Zugkorridore mit Uhrzeiten, vergangene Positionen, Rotationsanzeige) · **Höhenwinde** geschichtet mit Windfahnen, Richtung, kn/km/h, Temperatur (jetzt/+3/+6/+9 h) · **Aktuell** (6 Stationswerte) · **Ankunft in … min** mit erwarteten Böen, Hagel, Regen, Blitzrate, Rotation · **Stormchaser-Parameter** (CAPE, LI, CIN, Lapse Rate, Bulk Shear, SRH, SCP, STP, SHIP, LCL …) · **Rekorde am Wohnort** (8 Kacheln, neue Rekorde überschreiben die alten) · ausklappbar: Meteogramm, Bewertung, Meldungen, Zelltabelle |
 | **Profil** | Zeit-Höhen-Schnitt, Hodograph, Scherung 0–1/0–3/0–6 km, Helizität (SRH), Bunkers-Zugbahn, Zeit-Höhen-Schnitt der Windfahnen 10 m bis 250 hPa, Vertikalprofil |
-| **Rekorde** | Gewitter-Rekorde aus dem Archiv (meiste Blitze, höchste Rate, Böe, Regenintensität, Regensumme, Hagel, Dauer, nächster Einschlag …) und laufende Stations-Rekorde (alle Messwerte, auch außerhalb von Gewittern) |
 | **Archiv** | Automatisch aufgezeichnete Gewitter (ab Stufe 3) mit Kennwerten, Verlauf, Radar-Clip; gemessene Hagelgröße, Schäden und Notizen lassen sich nachtragen; Export als JSON/PNG |
 
 ## So rechnet Stormtrace
@@ -63,7 +63,7 @@ schickt Warnungen mit passender Priorität aufs Handy und auf den Mac.
 
 ### Warnstufen und Push-Priorität
 
-| Stufe | Bedeutung | Auslöser (Auszug) | ntfy-Priorität |
+| Stufe | Bedeutung | Auslöser (Auszug) | Push-Priorität |
 |---|---|---|---|
 | 0 🟢 | Keine Gefahr | – | – |
 | 1 🟡 | Gewitterlage möglich | Gewitterwahrscheinlichkeit ≥ 40 % | 2 (leise) |
@@ -104,11 +104,9 @@ Böen: bis ~80 km/h
 ### 1. Ecowitt-Zugang erzeugen (geht am Handy)
 Siehe [docs/ECOWITT-ZUGANG.md](docs/ECOWITT-ZUGANG.md). Danach hast du drei Werte: **Application Key**, **API Key** und die **MAC-Adresse**.
 
-### 2. ntfy einrichten (Push)
-1. App **ntfy** installieren (iOS App Store, Google Play oder F-Droid).
-2. „+“ antippen und ein Thema abonnieren, zum Beispiel `stormtrace-<langer-zufallstext>`.
-   Wer den Namen kennt, kann mitlesen. Wähle ihn deshalb lang und zufällig.
-3. Optional am Mac: https://ntfy.sh/app im Browser öffnen, Thema abonnieren und Benachrichtigungen erlauben.
+### 2. Push
+Standard ist **Web Push**: App vom Home-Bildschirm (iPhone) bzw. aus dem Dock (Mac) öffnen → ⚙ → „Push auf diesem Gerät aktivieren“. Kein Konto, keine weitere App.
+Optional zusätzlich **ntfy**: App installieren, ein langes zufälliges Thema abonnieren und als Secret `NTFY_TOPIC` eintragen.
 
 ### 3. Worker bei Cloudflare (gratis) veröffentlichen
 

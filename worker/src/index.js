@@ -6,11 +6,12 @@
 
 import { analyze } from '../../public/shared/analysis.js';
 import { computeEnv, openMeteoUrl } from '../../public/shared/env.js';
-import { updateStationRecords } from '../../public/shared/records.js';
+import { updateStationRecords, updateEventRecords } from '../../public/shared/records.js';
 import { analyzeRadar, brightSkyRadarUrl, decodeBrightSky } from '../../public/shared/radar-core.js';
 import { fetchEcowitt, fetchDeviceInfo, normalizeApiV3, normalizeIngest } from './ecowitt.js';
 import { decide, sendNtfy } from './notify.js';
 import { updateEvent } from '../../public/shared/archive.js';
+import { generateVapid, sendWebPush, urgencyFor } from './webpush.js';
 
 const MIN = 60000;
 const KEEP_MIN = 180; // Verlauf: 3 h
@@ -28,6 +29,31 @@ async function dbGet(env, k, fallback) {
 }
 async function dbPut(env, k, v) {
   await env.DB.prepare('INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)').bind(k, JSON.stringify(v)).run();
+}
+
+// ---------- Zustellung: Web Push (alle registrierten Geräte) + optional ntfy ----------
+async function getVapid(env) {
+  let v = await dbGet(env, 'vapid', null);
+  if (!v) { v = await generateVapid(); await dbPut(env, 'vapid', v); }
+  return v;
+}
+async function deliver(env, m) {
+  const out = { ntfy: false, push: 0, failed: 0 };
+  try { out.ntfy = await sendNtfy(env, m); } catch { /* ntfy optional */ }
+  const subs = await dbGet(env, 'push_subs', []);
+  if (!subs.length) return out;
+  const vapid = await getVapid(env);
+  const subject = env.APP_URL || (await dbGet(env, 'push_origin', null)) || 'https://stormtrace.invalid';
+  const payload = { title: m.title, body: m.message || '', priority: m.priority || 3, tag: m.tag || m.kind || null, t: Date.now() };
+  const dead = [];
+  await Promise.all(subs.map(async (sub) => {
+    try {
+      const st = await sendWebPush(sub, payload, vapid, subject, { urgency: urgencyFor(m.priority || 3), ttl: (m.priority || 3) >= 4 ? 1800 : 6 * 3600, topic: m.tag || m.kind });
+      if (st === 404 || st === 410) dead.push(sub.endpoint); else if (st >= 200 && st < 300) out.push++; else out.failed++;
+    } catch { out.failed++; }
+  }));
+  if (dead.length) await dbPut(env, 'push_subs', subs.filter((x) => !dead.includes(x.endpoint)));
+  return out;
 }
 
 // Standort: 1) in der App eingestellt (D1), 2) Secrets/Variablen, 3) Koordinaten aus dem Ecowitt-Gerät
@@ -126,7 +152,7 @@ async function pipeline(env, { newSample = null, fetchStation = true } = {}) {
 
   const st = await dbGet(env, 'notify', {});
   const { messages, state } = decide(status, st, now, { tz: env.TZ || 'Europe/Berlin', minLevel: +(env.MIN_NOTIFY_LEVEL || 2), quietHours: env.QUIET_HOURS || '' });
-  for (const m of messages) { try { await sendNtfy(env, m); } catch (e) { errors.push('ntfy: ' + e.message); } }
+  for (const m of messages) { try { await deliver(env, m); } catch (e) { errors.push('Push: ' + e.message); } }
   status.sent = messages.map((m) => ({ t: now, title: m.title, priority: m.priority }));
 
   // Gewitter-Archiv
@@ -136,8 +162,9 @@ async function pipeline(env, { newSample = null, fetchStation = true } = {}) {
     if (r.finished) {
       const { timeline, frames, radarMeta, ...summary } = r.finished;
       await env.DB.prepare('INSERT OR REPLACE INTO events (id, start, summary, detail) VALUES (?, ?, ?, ?)').bind(summary.id, summary.start, JSON.stringify(summary), JSON.stringify(r.finished)).run();
+      await dbPut(env, 'records', updateEventRecords(await dbGet(env, 'records', null), summary, now)).catch(() => {});
       const m = { title: `📁 Gewitter archiviert (Stufe ${summary.peakLevel})`, message: `${summary.durationMin} min · ${summary.strikesTotal} Blitze · max ${summary.maxRatePerMin}/min · nächster ${summary.nearestKm ?? '–'} km · Böe ${summary.maxGustKmh ?? '–'} km/h · Regen ${summary.rainSumMm ?? '–'} mm`, priority: 2, tags: ['card_file_box'] };
-      await sendNtfy(env, m).catch(() => {});
+      await deliver(env, m).catch(() => {});
       status.sent.push({ t: now, title: m.title, priority: 2 });
     }
     if (r.ev) await dbPut(env, 'event_current', r.ev);
@@ -234,9 +261,27 @@ export default {
           };
           const summary = { ...JSON.parse(row.summary), ...patch }, detail = { ...JSON.parse(row.detail), ...patch };
           await env.DB.prepare('UPDATE events SET summary = ?, detail = ? WHERE id = ?').bind(JSON.stringify(summary), JSON.stringify(detail), em[1]).run();
+          await dbPut(env, 'records', updateEventRecords(await dbGet(env, 'records', null), summary));
           return json({ ok: true, event: summary });
         }
       }
+      if (p === '/api/push/key') return json({ publicKey: (await getVapid(env)).publicKey });
+      if (p === '/api/push/subscribe' && req.method === 'POST') {
+        const b = await req.json().catch(() => null), sub = b?.subscription;
+        if (!sub?.endpoint || !/^https:\/\//.test(sub.endpoint) || !sub.keys?.p256dh || !sub.keys?.auth) return json({ error: 'Ungültiges Abo' }, 400);
+        const subs = (await dbGet(env, 'push_subs', [])).filter((x) => x.endpoint !== sub.endpoint);
+        subs.push({ endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth }, name: String(b.name || 'Gerät').slice(0, 40), added: Date.now() });
+        await dbPut(env, 'push_subs', subs.slice(-20));
+        await dbPut(env, 'push_origin', url.origin);
+        return json({ ok: true, devices: subs.length });
+      }
+      if (p === '/api/push/unsubscribe' && req.method === 'POST') {
+        const b = await req.json().catch(() => null);
+        const subs = (await dbGet(env, 'push_subs', [])).filter((x) => x.endpoint !== b?.endpoint);
+        await dbPut(env, 'push_subs', subs);
+        return json({ ok: true, devices: subs.length });
+      }
+      if (p === '/api/push/devices') return json({ devices: (await dbGet(env, 'push_subs', [])).map((x) => ({ name: x.name, added: x.added, host: new URL(x.endpoint).host })) });
       if (p === '/api/records') return json(await dbGet(env, 'records', { since: null, values: {} }));
       if (p === '/api/history') return json({ samples: await dbGet(env, 'samples', []), log: await dbGet(env, 'log', []) });
       if (p === '/api/radar') {
@@ -256,8 +301,8 @@ export default {
         return out;
       }
       if (p === '/api/test-notify') {
-        const ok = await sendNtfy(env, { title: '⚡ Stormtrace Test', message: 'Benachrichtigungen funktionieren. Prioritäten 1–5 werden je nach Warnstufe verwendet.', priority: 3, tags: ['white_check_mark'] });
-        return json({ ok });
+        const r = await deliver(env, { title: '⚡ Stormtrace Test', message: 'Benachrichtigungen funktionieren. Prioritäten 1–5 werden je nach Warnstufe verwendet.', priority: 3, tags: ['white_check_mark'], tag: 'test' });
+        return json({ ok: r.ntfy || r.push > 0, ...r });
       }
       if (p === '/api/debug/ecowitt') {
         // Rohdaten zur Kontrolle der Feldnamen (Schlüssel werden nicht ausgegeben)

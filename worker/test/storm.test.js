@@ -5,7 +5,7 @@ import { analyzeRadar } from '../../public/shared/radar-core.js';
 import { buildProfiles, kinematics } from '../../public/shared/env.js';
 import { demoSamples, demoEnv, demoRadarGrid, demoProfiles } from '../../public/shared/demo.js';
 import { rotationEstimate, chaserParams, paramClass } from '../../public/shared/storm.js';
-import { updateStationRecords, eventRecords } from '../../public/shared/records.js';
+import { updateStationRecords, eventRecords, updateEventRecords } from '../../public/shared/records.js';
 
 const NOW = Date.parse('2026-07-15T15:30:00Z');
 
@@ -63,4 +63,11 @@ test('Rekorde: Station fortschreiben und Gewitter-Rekorde', () => {
   assert.equal(get('strikesTotal').best.e.id, 'b');
   assert.equal(get('nearestKm').best.v, 2);
   assert.equal(get('hail').best.v, 2);
+});
+
+test('Rekorde: Gewitter-Kennwerte überschreiben nur bei neuem Höchstwert', () => {
+  let r = updateEventRecords(null, { id: 'a', start: 10, strikesTotal: 200, rainSumMm: 12, hailMeasuredCm: null }, 10);
+  r = updateEventRecords(r, { id: 'b', start: 20, strikesTotal: 150, rainSumMm: 30, hailMeasuredCm: 2.5 }, 20);
+  assert.equal(r.values.stormStrikes.v, 200); assert.equal(r.values.stormStrikes.id, 'a');
+  assert.equal(r.values.stormRain.v, 30); assert.equal(r.values.hail.v, 2.5);
 });

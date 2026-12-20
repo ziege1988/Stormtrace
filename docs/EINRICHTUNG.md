@@ -10,12 +10,12 @@ Du brauchst: dein iPhone, die Zugangsdaten zu ecowitt.net, dein GitHub-Konto (`z
 | Schritt | Was | Wo |
 |---|---|---|
 | 1 | Ecowitt-Schlüssel erzeugen | Safari → ecowitt.net |
-| 2 | Push-App ntfy einrichten | App Store |
+| 2 | Optional: ntfy als zweiter Push-Weg | App Store |
 | 3 | Worker mit GitHub verbinden | Safari → dash.cloudflare.com |
 | 4 | Geheimnisse eintragen | Cloudflare-Dashboard |
 | 5 | App öffnen, Passwort und Standort setzen | Safari |
-| 6 | Prüfen | Safari / ntfy |
-| 7 | Auf den Home-Bildschirm, Widget | iPhone |
+| 6 | Prüfen | Safari |
+| 7 | Home-Bildschirm, **Push aktivieren**, Widget | iPhone |
 | 8 | Optional: Mac | Safari am Mac |
 
 Leg dir für die Werte aus den Schritten 1–4 eine **gesperrte Notiz** an (Notizen-App → Notiz sperren). Du brauchst sie mehrfach.
@@ -41,7 +41,11 @@ Erscheint `"code":0` und weiter unten `"lightning"`, ist alles richtig.
 
 ---
 
-## Schritt 2 – Push-App ntfy einrichten (ca. 3 min)
+## Schritt 2 – Optional: ntfy als zweiter Push-Weg (ca. 3 min)
+
+> **Standard ist Web Push direkt aus der Stormtrace-App** (Schritt 7). Dafür brauchst du keine weitere App und kein Geheimnis.
+> ntfy ist nur nötig, wenn du Warnungen zusätzlich über eine zweite App bekommen möchtest. Diesen Schritt kannst du überspringen.
+
 
 1. App **„ntfy“** aus dem App Store laden (Entwickler: Philipp Heckel, kostenlos).
 2. Mitteilungen erlauben, wenn die App fragt.
@@ -93,7 +97,7 @@ Bei jedem Eintrag als Typ **„Geheimnis“ (Secret)** wählen, **nicht** „Tex
 | `ECOWITT_APP_KEY` | aus Schritt 1 |
 | `ECOWITT_API_KEY` | aus Schritt 1 |
 | `ECOWITT_MAC` | aus Schritt 1, mit Doppelpunkten |
-| `NTFY_TOPIC` | aus Schritt 2 |
+| `NTFY_TOPIC` | nur falls du Schritt 2 gemacht hast, sonst weglassen |
 | `APP_TOKEN` | ein selbst gewähltes Passwort (mind. 16 Zeichen). Schützt App, Daten und Standort |
 
 → **„Bereitstellen“ (Deploy)**. Damit werden die Werte aktiv.
@@ -115,12 +119,12 @@ Die Namen müssen exakt so geschrieben werden, inklusive Großbuchstaben und Unt
 
 ## Schritt 6 – Prüfen (ca. 3 min)
 
-1. **⚙ → „Test-Push“** → in ntfy muss „⚡ Stormtrace Test“ ankommen.
+1. Den Test-Push machst du in Schritt 7, nachdem Push aktiviert ist.
 2. Stationsdaten prüfen: in Safari öffnen (Passwort einsetzen):
    `WORKER_URL/api/debug/ecowitt?token=DEIN_APP_TOKEN`
    Dort steht unter `normalized` z. B. `tempC`, `gustKmh`, `strikeDistKm`, `strikeCount`.
    **Bitte schick mir diesen Ausschnitt** (ohne Schlüssel – die werden dort ohnehin nicht angezeigt). Damit gleiche ich die Feldnamen ab.
-3. Im Reiter **Lage** steht oben rechts „Station vor X min“. Werte bis 3 min alt sind normal.
+3. Im Reiter **Live** steht bei „Aktuell · Station“ rechts „vor X min“. Werte bis 3 min alt sind normal.
 4. Nach ca. 2 Minuten aktualisiert sich alles automatisch. Der Worker läuft rund um die Uhr, auch wenn die App geschlossen ist.
 
 ---
@@ -129,6 +133,15 @@ Die Namen müssen exakt so geschrieben werden, inklusive Großbuchstaben und Unt
 
 **App-Symbol:** In Safari auf der Stormtrace-Seite → **Teilen** (Quadrat mit Pfeil) → **„Zum Home-Bildschirm“** → Hinzufügen.
 Ab dann startet Stormtrace wie eine normale App im Vollbild.
+
+**Push auf den Sperrbildschirm aktivieren (Web Push):**
+1. Stormtrace **über das neue Symbol auf dem Home-Bildschirm** öffnen, nicht in Safari. Unter iOS funktioniert Web Push nur so (ab iOS 16.4).
+2. **⚙ → „🔔 Push auf diesem Gerät aktivieren“** → bei der Frage **„Erlauben“**.
+3. **⚙ → „Test-Push“** → auf dem Sperrbildschirm erscheint „⚡ Stormtrace Test“.
+4. iPhone-**Einstellungen → Mitteilungen → Stormtrace**: Sperrbildschirm, Mitteilungszentrale, Banner und Töne einschalten.
+5. Bei einem **Fokus** (z. B. „Schlafen“, „Nicht stören“) Stormtrace als erlaubte App hinzufügen, wenn nachts Unwetterwarnungen durchkommen sollen.
+
+Die Warnungen verschickt der Server alle 2 Minuten von selbst, auch wenn die App geschlossen ist.
 
 **Widget (Home-/Sperrbildschirm):**
 1. App **„Scriptable“** aus dem App Store laden (kostenlos).
@@ -142,11 +155,17 @@ Ab dann startet Stormtrace wie eine normale App im Vollbild.
 
 ## Schritt 8 – Optional: Mac
 
-* **Als App:** Safari → `WORKER_URL` → Menü **Ablage → „Zum Dock hinzufügen“** (ab macOS Sonoma).
+* **Als App:** Safari → `WORKER_URL` → Menü **Ablage → „Zum Dock hinzufügen“** (ab macOS Sonoma). Name: **Stormtrace**.
+* **Push am Mac:** die Dock-App öffnen → **⚙ → „Push auf diesem Gerät aktivieren“** → Erlauben. Dann bekommt auch der Mac die Warnungen.
+* **Radar-Widget auf dem Schreibtisch (Klick öffnet die App):**
+  1. [Übersicht](https://tracesof.net/uebersicht/) installieren (kostenlos).
+  2. Menüleiste → Übersicht-Symbol → **„Open Widgets Folder“**.
+  3. Die Datei [`widgets/uebersicht/stormtrace-radar.jsx`](../widgets/uebersicht/stormtrace-radar.jsx) dort ablegen und oben `BASE` (deine `WORKER_URL`) und `TOKEN` (dein `APP_TOKEN`) eintragen. Optional: `RANGE`, `SIZE`, `SWEEP`.
+  4. Das runde Sonar-Radar erscheint auf dem Schreibtisch. Ein Klick öffnet die Dock-App „Stormtrace“, ohne Dock-App den Browser.
+  Das Text-Widget [`stormtrace.jsx`](../widgets/uebersicht/stormtrace.jsx) zeigt die wichtigsten Werte ohne Karte.
 * **Widget auf dem Schreibtisch:** Ab macOS Sonoma erscheinen iPhone-Widgets am Mac. Schreibtisch rechtsklicken → **„Widgets bearbeiten“** → iPhone-Widgets → Scriptable/Stormtrace.
   Voraussetzung: Mac und iPhone haben dieselbe Apple-ID, und das iPhone ist in der Nähe oder im selben WLAN.
 * **Menüleiste:** [SwiftBar](https://swiftbar.app) installieren → Datei [`widgets/swiftbar/stormtrace.1m.sh`](../widgets/swiftbar/stormtrace.1m.sh) in den Plugin-Ordner legen → `BASE` und `TOKEN` darin eintragen.
-* **Push am Mac:** https://ntfy.sh/app öffnen → dein Thema abonnieren → Mitteilungen erlauben.
 
 ---
 
@@ -170,7 +189,8 @@ Diese Werte stehen in `worker/wrangler.toml` (Abschnitt `[vars]`). Sag mir einfa
 | „Standort unbekannt“ | Schritt 5: Standort in ⚙ setzen (nur mit gesetztem `APP_TOKEN` möglich) |
 | „unauthorized“ | App-Passwort in ⚙ stimmt nicht mit `APP_TOKEN` überein |
 | „Ecowitt-API: … code 40000/40010“ | Schlüssel oder MAC falsch – Schritt 1 prüfen, MAC mit Doppelpunkten |
-| Keine Push-Nachricht | Thema in ntfy und `NTFY_TOPIC` exakt gleich? Mitteilungen für ntfy erlaubt? |
+| Keine Push-Nachricht | App vom Home-Bildschirm geöffnet (nicht Safari)? In ⚙ „Push aktivieren“ erneut tippen. Einstellungen → Mitteilungen → Stormtrace erlaubt? Fokus aktiv? |
+| „Push wird nicht unterstützt“ am iPhone | iOS 16.4 oder neuer nötig, und die App muss vom Home-Bildschirm gestartet sein |
 | Radar leer | Bei trockenem Wetter normal. Das DWD-Radar deckt Deutschland und die Randgebiete ab |
 | Build schlägt fehl | Projektname muss `stormtrace` sein, Stammverzeichnis `worker`. Protokoll an mich schicken |
 | Fehlermeldung „CPU exceeded“ im Worker-Log | `RADAR_IN_WORKER` auf `false` setzen; das Radar in der App funktioniert weiter |
@@ -183,5 +203,6 @@ Diese Werte stehen in `worker/wrangler.toml` (Abschnitt `[vars]`). Sag mir einfa
 |---|---|---|
 | Cloudflare Workers | 100 000 Aufrufe/Tag | ~1 000–3 000 |
 | Cloudflare D1 | 5 GB, 100 000 Schreibvorgänge/Tag | ~5 MB/Jahr, ~3 000 Schreibvorgänge |
-| ntfy.sh | 250 Nachrichten/Tag | selten > 20 |
+| Web Push (Apple/Google/Mozilla) | kostenlos, ohne Konto | selten > 20 Meldungen/Tag |
+| ntfy.sh (optional) | 250 Nachrichten/Tag | selten > 20 |
 | Open-Meteo, Bright Sky | frei für nicht-kommerzielle Nutzung | ~50–300 Abrufe/Tag |

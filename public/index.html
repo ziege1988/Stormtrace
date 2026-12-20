@@ -27,7 +27,6 @@
   <nav class="tabs" id="tabs">
     <button data-tab="live" class="on">Live</button>
     <button data-tab="profil">Profil</button>
-    <button data-tab="rekorde">Rekorde</button>
     <button data-tab="archiv">Archiv</button>
   </nav>
   <div id="demo-banner" class="note" hidden>DEMO · simuliertes Gewitter (Zug aus WSW, 41 km/h). Server unter ⚙ verbinden.</div>
@@ -54,6 +53,7 @@
             <div class="hud bl mono" id="hud-bl"></div>
             <div class="hud br mono" id="hud-br"></div>
           </div>
+          <div class="wline mono" id="wline"></div>
           <div class="tl">
             <button id="btn-play" class="ibtn sm" aria-label="Abspielen">▶</button>
             <input id="slider" type="range" min="0" max="0" value="0" aria-label="Zeit">
@@ -89,6 +89,11 @@
         <div class="params" id="params"></div>
       </div>
 
+      <div class="panel">
+        <div class="ph">Rekorde am Wohnort <span class="ph-r" id="rec-info"></span></div>
+        <div class="recs" id="recs"></div>
+      </div>
+
       <details class="panel more" id="more">
         <summary class="ph">Verlauf · Bewertung · Meldungen · Zellen</summary>
         <div class="ph" style="margin-top:8px">Meteogramm Station <span class="ph-r">letzte 90 min</span></div>
@@ -122,20 +127,6 @@
       </div>
     </section>
 
-    <!-- ======================= REKORDE ======================= -->
-    <section id="tab-rekorde" class="tab">
-      <div class="panel">
-        <div class="ph">Gewitter-Rekorde am Wohnort <span class="ph-r" id="rec-ev-info"></span></div>
-        <div class="tblwrap"><table class="tbl mono rec" id="rec-events"></table></div>
-        <p class="fn">Aus den archivierten Gewittern (ab Warnstufe 3). Tippen öffnet das Gewitter im Archiv. Regenintensität in mm/h = Liter pro m² und Stunde.</p>
-      </div>
-      <div class="panel">
-        <div class="ph">Stations-Rekorde <span class="ph-r" id="rec-st-info"></span></div>
-        <div class="tblwrap"><table class="tbl mono rec" id="rec-station"></table></div>
-        <p class="fn">Laufend aus allen Messwerten der Station, auch außerhalb von Gewittern (alle 2 min).</p>
-      </div>
-    </section>
-
     <!-- ======================= ARCHIV ======================= -->
     <section id="tab-archiv" class="tab">
       <div class="panel" id="ev-live" hidden></div>
@@ -160,6 +151,11 @@
         <div id="s-results" class="results"></div>
         <label>Name<input id="s-name" placeholder="Zuhause"></label>
         <div class="row"><label>Breite<input id="s-lat" inputmode="decimal" class="mono"></label><label>Länge<input id="s-lon" inputmode="decimal" class="mono"></label></div>
+      </fieldset>
+      <fieldset>
+        <legend>Benachrichtigungen</legend>
+        <div class="row"><button type="button" id="s-push">🔔 Push auf diesem Gerät aktivieren</button></div>
+        <p class="fn" id="s-push-msg">Warnungen erscheinen auf dem Sperrbildschirm. iPhone/iPad: Stormtrace zuerst über „Teilen → Zum Home-Bildschirm“ hinzufügen und von dort öffnen (ab iOS 16.4). Mac: in Safari „Ablage → Zum Dock hinzufügen“.</p>
       </fieldset>
       <fieldset>
         <legend>Verbindung</legend>

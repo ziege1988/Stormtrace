@@ -4,15 +4,19 @@ import { analyzeRadar, decodeBrightSky, rateColor, RADAR_SCALE, RATE, findCells 
 import { demoSamples, demoEnv, demoRadarGrid, demoProfiles } from './shared/demo.js';
 import { updateEvent } from './shared/archive.js';
 import { rotationEstimate, paramClass } from './shared/storm.js';
-import { STATION_RECORDS, eventRecords } from './shared/records.js';
+import { RECORD_TILES } from './shared/records.js';
 
 // ============================================================ Grundlagen
 const $ = (id) => document.getElementById(id);
 const MIN = 60000;
+// Widget-Modus (?widget=1): nur das Sonar-Radar, z. B. als Mac-Schreibtisch-Widget (Übersicht). token/range/sweep per URL
+const QS = new URLSearchParams(location.search);
+const WIDGET = QS.has('widget');
+if (WIDGET) document.documentElement.classList.add('widget');
 const cfg = {
-  get base() { return (localStorage.getItem('st.base') || '').replace(/\/$/, ''); },
-  get token() { return localStorage.getItem('st.token') || ''; },
-  get demo() { return localStorage.getItem('st.demo') === '1'; },
+  get base() { return (QS.get('base') || localStorage.getItem('st.base') || '').replace(/\/$/, ''); },
+  get token() { return QS.get('token') || localStorage.getItem('st.token') || ''; },
+  get demo() { return QS.has('demo') || (!WIDGET && localStorage.getItem('st.demo') === '1'); },
 };
 const hm = (ms) => new Date(ms).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 const dmy = (ms) => new Date(ms).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' });
@@ -41,7 +45,7 @@ async function load(refresh = false) {
     render();
     if (!state.grid || Date.now() - state.gridT > 4 * MIN) loadRadar().catch((e) => showError('Radar: ' + e.message));
     if (state.tab === 'archiv') loadEvents();
-    if (state.tab === 'rekorde') loadRecords();
+    loadRecords();
   } catch (e) {
     if (!cfg.base && !localStorage.getItem('st.everConnected')) return loadDemo();
     showError('Keine Verbindung zum Stormtrace-Server: ' + e.message);
@@ -85,7 +89,7 @@ function loadDemo() {
   if (!state.events) state.events = demoArchive(now);
   render();
   if (state.tab === 'archiv') renderArchive();
-  if (state.tab === 'rekorde') loadRecords();
+  loadRecords();
 }
 
 // Beispiel-Archiv: das Demo-Gewitter um einige Tage verschoben durchsimuliert
@@ -123,7 +127,6 @@ function setTab(t) {
   document.querySelectorAll('.tab').forEach((s) => s.classList.toggle('on', s.id === `tab-${t}`));
   if (t === 'live') { render(); if (map) setTimeout(() => { map.invalidateSize(); fitRange(); }, 50); }
   if (t === 'profil') renderProfile();
-  if (t === 'rekorde') loadRecords();
   if (t === 'archiv') { if (state.events == null || !state.demo) loadEvents(); else renderArchive(); }
 }
 
@@ -244,7 +247,7 @@ function renderMore(s) {
 $('more').addEventListener('toggle', () => { if ($('more').open) drawMeteogram(); });
 
 // ============================================================ SONAR-RADAR
-let map, overlay, frameIdx = 0, playing = null, range = +(localStorage.getItem('st.range') || 50);
+let map, overlay, frameIdx = 0, playing = null, range = +(QS.get('range') || localStorage.getItem('st.range') || 50);
 const frameCache = new Map();
 const SWEEP_MS = 5000;
 const kmToLatLng = (h, dx, dy) => [h.lat + dy / 111.32, h.lon + dx / (111.32 * Math.cos((h.lat * Math.PI) / 180))];
@@ -272,7 +275,7 @@ document.querySelectorAll('#ranges button').forEach((b) => b.addEventListener('c
 document.querySelectorAll('#ranges button').forEach((x) => x.classList.toggle('on', +x.dataset.r === range));
 ['lyr-tracks', 'lyr-light'].forEach((id) => $(id).addEventListener('change', drawScope));
 $('lyr-sweep').addEventListener('change', (e) => { $('sweep').classList.toggle('off', !e.target.checked); localStorage.setItem('st.sweep', e.target.checked ? '1' : '0'); });
-$('lyr-sweep').checked = localStorage.getItem('st.sweep') !== '0'; $('sweep').classList.toggle('off', !$('lyr-sweep').checked);
+$('lyr-sweep').checked = QS.has('sweep') ? QS.get('sweep') !== '0' : localStorage.getItem('st.sweep') !== '0'; $('sweep').classList.toggle('off', !$('lyr-sweep').checked);
 
 // Bildschirmposition (px im Sonar) für km Ost/Nord
 function P(e, n) {
@@ -317,23 +320,35 @@ function drawScope() {
   // Zellen: Zugbahn (Vergangenheit + 60 min), Rotationsanzeige
   blips = [];
   o += `<clipPath id="cc"><circle cx="${cx}" cy="${cy}" r="${Rpx}"/></clipPath><g clip-path="url(#cc)">`;
-  let nLab = 0;
+  let nLab = 0, nCor = 0;
   const cells = (state.radarView?.cells || []).filter((c) => Math.hypot(c.e, c.n) <= range * 1.05);
   for (const c of cells) {
     const [x, y] = P(c.e, c.n), m = c.motion;
     const col = c.maxMmH >= 100 ? '#ff4df0' : c.maxMmH >= 60 ? '#ff3d3d' : c.maxMmH >= 35 ? '#ff9800' : '#ffd84a';
     if ($('lyr-tracks').checked) {
-      if (c.past?.length) o += `<polyline points="${[[x, y], ...c.past.map((q) => P(q.e, q.n))].map((p) => p.join(',')).join(' ')}" fill="none" stroke="#9fb3c8" stroke-opacity=".7" stroke-width="1.5" stroke-dasharray="1 3"/>`;
-      if (m && m.speedKmh >= 5) {
-        const pt = (min) => P(c.e + (m.u * min) / 60, c.n + (m.v * min) / 60);
-        if (c.storm) {
-          // Unsicherheitskegel ±15°
-          const pts = [[x, y]]; for (let a = -15; a <= 15; a += 5) { const r = ((m.dirToDeg + a) * Math.PI) / 180, dk = m.speedKmh; pts.push(P(c.e + Math.sin(r) * dk, c.n + Math.cos(r) * dk)); }
-          o += `<polygon points="${pts.map((p) => p.join(',')).join(' ')}" fill="${col}" fill-opacity=".10" stroke="none"/>`;
+      // Vergangene Positionen: verblassende Punkte
+      (c.past || []).forEach((q, j) => { const [px, py] = P(q.e, q.n); o += `<circle cx="${px}" cy="${py}" r="${2.6 - j * 0.5}" fill="#cfd8e3" fill-opacity="${0.75 - j * 0.2}"/>`; });
+      const corridor = c.storm || (nCor < 1 && ((c.rotation?.level || 0) >= 3 || (c.maxMmH >= 60 && (c.motion?.closingKmh ?? 0) > 0)));
+      if (corridor && !c.storm) nCor++;
+      if (m && m.speedKmh >= 5 && !corridor) {
+        const [ex, ey] = P(c.e + (m.u * 60) / 60, c.n + (m.v * 60) / 60);
+        o += `<line x1="${x}" y1="${y}" x2="${ex}" y2="${ey}" stroke="#cfd8e3" stroke-opacity=".45" stroke-width="1" stroke-dasharray="2 3"/>`;
+        for (const min of [30, 60]) { const [tx, ty] = P(c.e + (m.u * min) / 60, c.n + (m.v * min) / 60); o += `<circle cx="${tx}" cy="${ty}" r="1.8" fill="#cfd8e3" fill-opacity=".6"/>`; }
+      }
+      if (m && m.speedKmh >= 5 && corridor) {
+        // Zugkorridor: Zellbreite, nach vorn um ±12° aufgeweitet (Prognoseunsicherheit), 60 min
+        const ux = m.u / m.speedKmh, uy = m.v / m.speedKmh, r0 = Math.max(2, Math.min(7, Math.sqrt((c.areaKm2 || 10) / Math.PI)));
+        const at = (min, side) => { const d = (m.speedKmh * min) / 60, hw = r0 + d * 0.14; return P(c.e + ux * d + side * uy * hw, c.n + uy * d - side * ux * hw); };
+        const L1 = [], R1 = []; for (let t = 0; t <= 60; t += 5) { L1.push(at(t, -1)); R1.push(at(t, 1)); }
+        const [gx2, gy2] = P(c.e + ux * m.speedKmh, c.n + uy * m.speedKmh), gid = `cg${blips.length}_${Math.round(x)}`;
+        o += `<linearGradient id="${gid}" gradientUnits="userSpaceOnUse" x1="${x}" y1="${y}" x2="${gx2}" y2="${gy2}"><stop offset="0" stop-color="${col}" stop-opacity="${c.storm ? 0.42 : 0.28}"/><stop offset="1" stop-color="${col}" stop-opacity="0.03"/></linearGradient>`;
+        o += `<polygon points="${[...L1, ...R1.reverse()].map((p) => p.join(',')).join(' ')}" fill="url(#${gid})" stroke="${col}" stroke-opacity="${m.estimated ? 0.25 : 0.55}" stroke-width="1" ${m.estimated ? 'stroke-dasharray="3 3"' : ''}/>`;
+        // Zeitmarken quer zum Korridor, für die Gewitterzelle mit Uhrzeit
+        for (const min of [15, 30, 45, 60]) {
+          const [ax, ay] = at(min, -1), [bx, by] = at(min, 1);
+          o += `<line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" stroke="#fff" stroke-opacity="${c.storm ? 0.75 : 0.35}" stroke-width="1"/>`;
+          if (c.storm && min % 30 === 0) o += `<text x="${bx + 3}" y="${by + 3}" class="sc-t" fill="#fff">${hm(s.updated + min * MIN)}</text>`;
         }
-        const [ex, ey] = pt(60);
-        o += `<line x1="${x}" y1="${y}" x2="${ex}" y2="${ey}" stroke="${c.storm ? '#fff' : '#cfd8e3'}" stroke-width="${c.storm ? 2 : 1.3}" stroke-opacity="${m.estimated ? 0.5 : 0.95}" ${m.estimated ? 'stroke-dasharray="4 3"' : ''} marker-end="url(#ah)"/>`;
-        for (const min of [15, 30, 45]) { const [tx, ty] = pt(min); o += `<circle cx="${tx}" cy="${ty}" r="2.4" fill="#fff"/>${c.storm ? `<text x="${tx + 5}" y="${ty - 4}" class="sc-t" fill="#fff">${min}′</text>` : ''}`; }
       }
     }
     const rl = c.rotation?.level || 0;
@@ -371,6 +386,10 @@ function sweepLoop(t) {
 
 function drawHud() {
   const s = state.status, L0 = s.lightning, st = s.station, d = L0.nearest10Km ?? L0.nearestKm;
+  if (WIDGET) {
+    const e2 = s.eta && s.eta.minutes <= 180 ? s.eta : null;
+    $('wline').innerHTML = `<span class="sb-lv mono" style="background:${s.color}">L${s.level}</span> <b>${esc(s.levelName)}</b> · ${L0.active ? `⚡ ${d} km · ${fx(L0.ratePerMin)}/min` : '⚡ –'}${e2 ? ` · <b>ETA ${e2.minutes}′</b>` : ''} · Böe ${fi(st.gustKmh)} · ${hm(s.updated)}`;
+  }
   const f = state.grid?.frames[frameIdx], fc = f && f.t > s.updated + 2.5 * MIN;
   $('hud-tl').innerHTML = `RADOLAN · ${f ? hm(f.t) : '–'}<br>${f ? (fc ? `<span class="fc">PROGNOSE +${Math.round((f.t - s.updated) / MIN)}′</span>` : 'MESSUNG') : 'kein Radar'}`;
   $('hud-bl').innerHTML = `STATION<br>${L0.active ? `<span class="${d <= 10 ? 'hot' : 'warm'}">⚡ ${d} km · ${fx(L0.ratePerMin)}/min</span>` : '⚡ keine'}<br>Böe ${fi(st.gustKmh)} km/h ${st.windDirName || ''}`;
@@ -480,30 +499,24 @@ function renderWindProfile() {
   $('wp-src').textContent = `${pr.time.replace('T', ' ')} · Open-Meteo`;
 }
 
-// ============================================================ REKORDE
+// ============================================================ REKORDE (kompakt, im Live-Reiter)
 async function loadRecords() {
-  if (!state.demo) {
-    try { state.records = await (await api('/api/records')).json(); } catch (e) { showError('Rekorde: ' + e.message); }
-    if (state.events == null) { try { state.events = (await (await api('/api/events')).json()).events; } catch { /* leer */ } }
-  } else if (!state.records) state.records = demoRecords();
+  if (state.demo) state.records = state.records || demoRecords();
+  else { try { state.records = await (await api('/api/records')).json(); } catch { /* optional */ } }
   renderRecords();
 }
 function demoRecords() {
   const now = Date.now(), D = 86400000;
-  const v = { gust: [87, 3], rainRate: [96.4, 3], rainDaily: [41.2, 3], tempMax: [35.8, 40], tempMin: [-17.3, 190], pressMin: [978.4, 120], pressMax: [1041.2, 160], pressJump: [3.1, 3], tempDrop: [11.4, 3], strikes10: [212, 3], ratePerMin: [21.2, 3], nearest: [1, 11], score: [91, 3] };
+  const v = { gust: [87, 3], rainRate: [96.4, 3], rainDaily: [41.2, 3], stormStrikes: [365, 3], ratePerMin: [21.2, 3], hail: [2.5, 3], nearest: [1, 11], tempDrop: [11.4, 3] };
   return { since: now - 220 * D, values: Object.fromEntries(Object.entries(v).map(([k, [val, d]]) => [k, { v: val, t: now - d * D - 5 * 3600000 }])) };
 }
 function renderRecords() {
-  const ev = state.events || [];
-  const rows = eventRecords(ev);
-  $('rec-ev-info').textContent = `${ev.length} Gewitter`;
-  $('rec-events').innerHTML = '<thead><tr><th>Rekord</th><th>Wert</th><th>Datum</th><th>Zweiter</th></tr></thead><tbody>' +
-    rows.map((r) => `<tr ${r.best ? `data-id="${esc(r.best.e.id)}"` : ''}><td class="lbl">${r.label}${r.measured ? ' <small style="color:var(--dim)">gemessen</small>' : ''}</td><td>${r.best ? fx(r.best.v, r.dec) + (r.unit ? ' ' + r.unit : '') : '–'}</td><td>${r.best ? dmy(r.best.e.start) : ''}</td><td class="sec">${r.second ? `${fx(r.second.v, r.dec)} · ${dmy(r.second.e.start)}` : ''}</td></tr>`).join('') + '</tbody>';
-  $('rec-events').querySelectorAll('tr[data-id]').forEach((tr) => tr.addEventListener('click', () => { setTab('archiv'); setTimeout(() => openEvent(tr.dataset.id), 50); }));
   const rec = state.records || { values: {} };
-  $('rec-st-info').textContent = rec.since ? `seit ${dmy(rec.since)}` : 'noch keine Daten';
-  $('rec-station').innerHTML = '<thead><tr><th>Rekord</th><th>Wert</th><th>Datum</th><th>Uhrzeit</th></tr></thead><tbody>' +
-    STATION_RECORDS.map(([key, label, unit, , dec]) => { const r = rec.values?.[key]; return `<tr><td class="lbl">${label}</td><td>${r ? fx(r.v, dec) + (unit ? ' ' + unit : '') : '–'}</td><td>${r ? dmy(r.t) : ''}</td><td class="sec">${r ? hm(r.t) : ''}</td></tr>`; }).join('') + '</tbody>';
+  $('rec-info').textContent = rec.since ? `seit ${dmy(rec.since)} · neue Rekorde überschreiben die alten` : 'noch keine Daten';
+  $('recs').innerHTML = RECORD_TILES.map(([key, label, unit, dec]) => {
+    const r = rec.values?.[key], fresh = r && Date.now() - r.t < 86400000;
+    return `<div class="${fresh ? 'new' : ''}" title="${fresh ? 'Neuer Rekord (letzte 24 h)' : ''}"><div class="k">${label}</div><div class="v">${r ? fx(r.v, dec) : '–'}${r && unit ? `<small>${unit}</small>` : ''}</div><div class="s">${r ? dmy(r.t) : key === 'hail' ? 'im Archiv eintragen' : '&nbsp;'}</div></div>`;
+  }).join('');
 }
 
 // ------------------------------------------------------------ Diagramme (Canvas)
@@ -823,13 +836,42 @@ $('s-save').addEventListener('click', async () => {
   state.grid = null; state.events = null; load(true);
 });
 $('s-test').addEventListener('click', async () => {
-  try { const r = await (await api('/api/test-notify')).json(); $('s-msg').textContent = r.ok ? 'Gesendet – ntfy-App prüfen.' : 'ntfy nicht konfiguriert.'; } catch (e) { $('s-msg').textContent = e.message; }
+  try { const r = await (await api('/api/test-notify')).json(); $('s-msg').textContent = r.ok ? `Gesendet an ${r.push} Gerät(e) per Web Push${r.ntfy ? ' und an ntfy' : ''}.` : 'Kein Empfänger eingerichtet – zuerst „Push auf diesem Gerät aktivieren“.'; } catch (e) { $('s-msg').textContent = e.message; }
 });
 $('s-refresh').addEventListener('click', () => { $('settings').close(); load(true); });
+
+// ============================================================ Web Push
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const deviceName = () => (/iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Macintosh/.test(navigator.userAgent) ? 'Mac' : /Android/.test(navigator.userAgent) ? 'Android' : 'Browser');
+const keyBytes = (b64) => { const s = atob(b64.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((b64.length + 3) % 4)); return Uint8Array.from(s, (c) => c.charCodeAt(0)); };
+async function pushSubscribe() {
+  const reg = await navigator.serviceWorker.ready;
+  const { publicKey } = await (await api('/api/push/key')).json();
+  const want = keyBytes(publicKey);
+  let sub = await reg.pushManager.getSubscription();
+  if (sub) {
+    const have = sub.options?.applicationServerKey ? new Uint8Array(sub.options.applicationServerKey) : null;
+    if (have && (have.length !== want.length || have.some((b, i) => b !== want[i]))) { await sub.unsubscribe(); sub = null; }
+  }
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: want });
+  const r = await (await api('/api/push/subscribe', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ subscription: sub.toJSON(), name: deviceName() }) })).json();
+  return r.devices;
+}
+$('s-push').addEventListener('click', async () => {
+  const msg = $('s-push-msg');
+  if (cfg.demo) { msg.textContent = 'Im Demo-Modus nicht möglich – zuerst mit dem Server verbinden.'; return; }
+  if (!pushSupported()) { msg.textContent = /iPhone|iPad/.test(navigator.userAgent) ? 'Auf iPhone/iPad funktioniert Push nur, wenn Stormtrace über „Teilen → Zum Home-Bildschirm“ installiert und von dort geöffnet wurde (iOS 16.4 oder neuer).' : 'Dieser Browser unterstützt keine Push-Benachrichtigungen.'; return; }
+  const perm = await Notification.requestPermission(); // muss direkt im Klick passieren
+  if (perm !== 'granted') { msg.textContent = 'Benachrichtigungen wurden nicht erlaubt. Ändern unter Einstellungen → Mitteilungen → Stormtrace.'; return; }
+  try { const n = await pushSubscribe(); msg.textContent = `Aktiv ✓ – ${n} Gerät(e) erhalten Warnungen. Mit „Test-Push“ prüfen.`; localStorage.setItem('st.push', '1'); }
+  catch (e) { msg.textContent = 'Fehler: ' + e.message; }
+});
 
 // ============================================================ Start
 let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { drawMeteogram(); if (state.tab === 'profil') renderProfile(); }, 150); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 load();
+// Abo still auffrischen (Abos können ablaufen oder der Server-Schlüssel wechselt)
+if (!cfg.demo && localStorage.getItem('st.push') === '1' && pushSupported() && Notification.permission === 'granted') setTimeout(() => pushSubscribe().catch(() => {}), 3000);
 setInterval(() => { if (!document.hidden && !cfg.demo) load(); }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !cfg.demo) load(); });

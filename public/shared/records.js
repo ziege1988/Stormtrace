@@ -58,3 +58,21 @@ export function eventRecords(events = []) {
   }
   return rows;
 }
+
+// Gewitter-Kennwerte nach Abschluss eines Gewitters (oder nach Nachtrag der Hagelgröße) in die Rekorde übernehmen
+export function updateEventRecords(rec, ev, now = Date.now()) {
+  const out = { since: rec?.since ?? now, values: { ...(rec?.values || {}) } };
+  const t = ev.start ?? now;
+  const set = (key, v) => { if (typeof v === 'number' && Number.isFinite(v) && v > 0 && (!out.values[key] || v > out.values[key].v)) out.values[key] = { v, t, id: ev.id }; };
+  set('stormStrikes', ev.strikesTotal);
+  set('stormRain', ev.rainSumMm);
+  set('hail', ev.hailMeasuredCm);
+  return out;
+}
+
+// Kompakte Übersicht: die wichtigsten Rekorde (Schlüssel, Bezeichnung, Einheit, Dezimalstellen)
+export const RECORD_TILES = [
+  ['gust', 'Böe', 'km/h', 0], ['rainRate', 'Regenrate', 'mm/h', 1], ['rainDaily', 'Regen/Tag', 'mm', 1],
+  ['stormStrikes', 'Blitze/Gewitter', '', 0], ['ratePerMin', 'Blitzrate', '/min', 1], ['hail', 'Hagel gemessen', 'cm', 1],
+  ['nearest', 'Nächster Blitz', 'km', 0], ['tempDrop', 'Temp.-Sturz', 'K', 1],
+];
