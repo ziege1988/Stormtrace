@@ -137,7 +137,44 @@ function maxNear(grid, frame, radiusKmIn) {
   return RATE(m);
 }
 
-// Gesamtauswertung: aktuelle Zellen, Blitzzelle (Fusion mit Stationsentfernung), Zugbahn, Ankunftszeiten
+// Gitterpunkt -> km Ost/Nord relativ zum Zuhause (berücksichtigt Drehung des RADOLAN-Gitters)
+export function gridToKm(grid, x, y) {
+  const k = grid.kmPerPx || 1, r = ((grid.rotDeg || 0) * Math.PI) / 180;
+  const dx = (x - grid.home.x) * k, dy = (grid.home.y - y) * k;
+  return { e: dx * Math.cos(r) + dy * Math.sin(r), n: -dx * Math.sin(r) + dy * Math.cos(r) };
+}
+
+// Zelle über mehrere Bilder zurückverfolgen (Schritte ~10 min, max. 30 min) -> vergangene Positionen + Zugvektor
+function trackCell(grid, obs, latest, cell, cache) {
+  const k = grid.kmPerPx || 1;
+  const past = []; let cur = cell;
+  for (const back of [10, 20, 30]) {
+    const f = [...obs].reverse().find((fr) => latest.t - fr.t >= back * 60000 - 60000 && latest.t - fr.t <= back * 60000 + 6 * 60000);
+    if (!f) break;
+    if (!cache.has(f)) cache.set(f, findCells(grid, f, 15, 140));
+    const best = cache.get(f).map((c) => ({ c, d: Math.hypot(c.x - cur.x, c.y - cur.y) * k })).filter((o) => o.d <= 14).sort((a, b) => a.d - b.d)[0];
+    if (!best) break;
+    past.push({ t: f.t, ...gridToKm(grid, best.c.x, best.c.y) });
+    cur = best.c;
+  }
+  if (!past.length) return { past, motion: null };
+  const p0 = gridToKm(grid, cell.x, cell.y), old = past[past.length - 1];
+  const dtH = (latest.t - old.t) / 3600000;
+  const u = (p0.e - old.e) / dtH, v = (p0.n - old.n) / dtH; // km/h
+  const speed = Math.hypot(u, v);
+  const oldDist = Math.hypot(old.e, old.n);
+  const closing = (oldDist - Math.hypot(p0.e, p0.n)) / dtH;
+  const motion = { speedKmh: Math.round(speed), dirToDeg: Math.round((Math.atan2(u, v) * 180 / Math.PI + 360) % 360), u, v, closingKmh: Math.round(closing), steps: past.length };
+  if (closing > 3) motion.etaMin = Math.round((cell.edgeKm / closing) * 60);
+  // Trifft die verlängerte Zugbahn das Zuhause? (kleinster Abstand der Bahn in den nächsten 2 h)
+  if (speed > 3) {
+    const tMin = Math.max(0, Math.min(2, -(p0.e * u + p0.n * v) / (speed * speed)));
+    motion.missKm = Math.round(Math.hypot(p0.e + u * tMin, p0.n + v * tMin));
+  }
+  return { past, motion };
+}
+
+// Gesamtauswertung: aktuelle Zellen, Blitzzelle (Fusion mit Stationsentfernung), Zugbahnen, Ankunftszeiten
 export function analyzeRadar(grid, now = Date.now(), { strikeDistKm = null } = {}) {
   if (!grid || !grid.frames.length) return { available: false };
   const obs = grid.frames.filter((f) => f.t <= now + 150000);
@@ -146,36 +183,35 @@ export function analyzeRadar(grid, now = Date.now(), { strikeDistKm = null } = {
   const cells = findCells(grid, latest, 20);
 
   // Blitzzelle: Zelle, deren Rand/Zentrum am besten zur gemessenen Blitzentfernung passt
-  let stormCell = null;
+  let storm = null, matched = false;
   if (cells.length) {
     if (strikeDistKm != null) {
       const score = (c) => Math.min(Math.abs(c.edgeKm - strikeDistKm), Math.abs(c.distKm - strikeDistKm)) - Math.min(c.maxMmH, 100) / 50;
       const best = [...cells].sort((a, b) => score(a) - score(b))[0];
-      if (Math.min(Math.abs(best.edgeKm - strikeDistKm), Math.abs(best.distKm - strikeDistKm)) <= 8) stormCell = { ...best, matchedLightning: true };
+      if (Math.min(Math.abs(best.edgeKm - strikeDistKm), Math.abs(best.distKm - strikeDistKm)) <= 8) { storm = best; matched = true; }
     }
-    if (!stormCell) stormCell = { ...[...cells].sort((a, b) => b.maxMmH - a.maxMmH || a.distKm - b.distKm)[0], matchedLightning: false };
+    if (!storm) storm = [...cells].sort((a, b) => b.maxMmH - a.maxMmH || a.distKm - b.distKm)[0];
   }
 
-  // Zugbahn: gleiche Zelle ~15 min früher suchen
-  let motion = null;
-  if (stormCell) {
-    const prev = [...obs].reverse().find((f) => latest.t - f.t >= 10 * 60000 && latest.t - f.t <= 25 * 60000);
-    if (prev) {
-      const pc = findCells(grid, prev, 20, 120);
-      const cand = pc.map((c) => ({ c, d: Math.hypot(c.x - stormCell.x, c.y - stormCell.y) * (grid.kmPerPx || 1) })).filter((o) => o.d <= 25).sort((a, b) => a.d - b.d)[0];
-      if (cand) {
-        const dtH = (latest.t - prev.t) / 3600000;
-        const k = grid.kmPerPx || 1, rr = ((grid.rotDeg || 0) * Math.PI) / 180;
-        const ug = ((stormCell.x - cand.c.x) * k) / dtH, vg = ((cand.c.y - stormCell.y) * k) / dtH; // km/h im Gitter
-        const u = ug * Math.cos(rr) + vg * Math.sin(rr), v = -ug * Math.sin(rr) + vg * Math.cos(rr);
-        const speed = Math.hypot(u, v);
-        // Annäherungsgeschwindigkeit = Abnahme der Entfernung zum Zuhause
-        const closing = (cand.c.distKm - stormCell.distKm) / dtH;
-        motion = { speedKmh: Math.round(speed), dirToDeg: Math.round((Math.atan2(u, v) * 180 / Math.PI + 360) % 360), closingKmh: Math.round(closing) };
-        if (closing > 3) motion.etaMin = Math.round((stormCell.edgeKm / closing) * 60);
-      }
-    }
+  // Zugbahn je Zelle (bis 8 Zellen)
+  const cache = new Map();
+  const top = cells.slice(0, 8);
+  if (storm && !top.includes(storm)) top.push(storm);
+  const out = top.map((c) => {
+    const { past, motion } = trackCell(grid, obs, latest, c, cache);
+    const p = gridToKm(grid, c.x, c.y);
+    return { distKm: Math.round(c.distKm), edgeKm: Math.round(c.edgeKm), bearing: Math.round(c.bearing), areaKm2: c.areaKm2, maxMmH: Math.round(c.maxMmH),
+      e: Math.round(p.e * 10) / 10, n: Math.round(p.n * 10) / 10, motion, past: past.map((q) => ({ t: q.t, e: Math.round(q.e * 10) / 10, n: Math.round(q.n * 10) / 10 })), storm: c === storm, lightning: c === storm && matched };
+  });
+  // Zellen ohne eigene Verfolgung: Median-Zug der übrigen als Schätzung
+  const tracked = out.filter((c) => c.motion && c.motion.steps >= 1);
+  if (tracked.length) {
+    const med = (a) => a.sort((x, y) => x - y)[Math.floor(a.length / 2)];
+    const mu = med(tracked.map((c) => c.motion.u)), mv = med(tracked.map((c) => c.motion.v));
+    for (const c of out) if (!c.motion) c.motion = { speedKmh: Math.round(Math.hypot(mu, mv)), dirToDeg: Math.round((Math.atan2(mu, mv) * 180 / Math.PI + 360) % 360), u: mu, v: mv, estimated: true };
   }
+  for (const c of out) if (c.motion) { c.motion.u = Math.round(c.motion.u * 10) / 10; c.motion.v = Math.round(c.motion.v * 10) / 10; }
+  const sc = out.find((c) => c.storm) || null;
 
   const firstFc = (mmh) => { const f = fc.find((f) => maxNear(grid, f, 2) >= mmh); return f ? Math.max(0, Math.round((f.t - now) / 60000)) : null; };
   const peak = fc.reduce((m, f) => Math.max(m, maxNear(grid, f, 2)), 0);
@@ -185,9 +221,9 @@ export function analyzeRadar(grid, now = Date.now(), { strikeDistKm = null } = {
     frameCount: grid.frames.length,
     forecastFrames: fc.length,
     nowRateAtHome: Math.round(maxNear(grid, latest, 2) * 10) / 10,
-    cells: cells.slice(0, 6).map((c) => ({ distKm: Math.round(c.distKm), edgeKm: Math.round(c.edgeKm), bearing: Math.round(c.bearing), areaKm2: c.areaKm2, maxMmH: Math.round(c.maxMmH) })),
-    stormCell: stormCell && { distKm: Math.round(stormCell.distKm), edgeKm: Math.round(stormCell.edgeKm), bearing: Math.round(stormCell.bearing), maxMmH: Math.round(stormCell.maxMmH), areaKm2: stormCell.areaKm2, matchedLightning: stormCell.matchedLightning },
-    motion,
+    cells: out.sort((a, b) => a.edgeKm - b.edgeKm),
+    stormCell: sc && { distKm: sc.distKm, edgeKm: sc.edgeKm, bearing: sc.bearing, maxMmH: sc.maxMmH, areaKm2: sc.areaKm2, e: sc.e, n: sc.n, matchedLightning: sc.lightning },
+    motion: sc?.motion && !sc.motion.estimated ? sc.motion : null,
     etaRainMin: firstFc(0.5),
     etaHeavyMin: firstFc(15),
     peakForecastMmH: Math.round(peak),

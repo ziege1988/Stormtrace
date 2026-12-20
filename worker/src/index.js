@@ -6,6 +6,7 @@
 
 import { analyze } from '../../public/shared/analysis.js';
 import { computeEnv, openMeteoUrl } from '../../public/shared/env.js';
+import { updateStationRecords } from '../../public/shared/records.js';
 import { analyzeRadar, brightSkyRadarUrl, decodeBrightSky } from '../../public/shared/radar-core.js';
 import { fetchEcowitt, fetchDeviceInfo, normalizeApiV3, normalizeIngest } from './ecowitt.js';
 import { decide, sendNtfy } from './notify.js';
@@ -144,6 +145,14 @@ async function pipeline(env, { newSample = null, fetchStation = true } = {}) {
     status.event = r.ev ? { id: r.ev.id, start: r.ev.start, strikesTotal: r.ev.strikesTotal, peakLevel: r.ev.peakLevel, frames: r.ev.frames.length } : null;
   } catch (e) { errors.push('Archiv: ' + e.message); }
 
+  // Stations-Rekorde am Wohnort fortschreiben
+  try {
+    if (status.station?.sampleAgeMin != null && status.station.sampleAgeMin <= 15) {
+      const { rec } = updateStationRecords(await dbGet(env, 'records', null), status, now);
+      await dbPut(env, 'records', rec);
+    }
+  } catch (e) { errors.push('Rekorde: ' + e.message); }
+
   const log = (await dbGet(env, 'log', [])).concat(status.sent).slice(-50);
   await Promise.all([dbPut(env, 'samples', samples), dbPut(env, 'notify', state), dbPut(env, 'status', status), messages.length ? dbPut(env, 'log', log) : null]);
   return status;
@@ -228,6 +237,7 @@ export default {
           return json({ ok: true, event: summary });
         }
       }
+      if (p === '/api/records') return json(await dbGet(env, 'records', { since: null, values: {} }));
       if (p === '/api/history') return json({ samples: await dbGet(env, 'samples', []), log: await dbGet(env, 'log', []) });
       if (p === '/api/radar') {
         // Proxy + 4-Minuten-Cache für das App-Radar (Bright Sky / DWD RADOLAN)

@@ -25,105 +25,114 @@
     <button id="btn-settings" class="ibtn" aria-label="Einstellungen">⚙</button>
   </header>
   <nav class="tabs" id="tabs">
-    <button data-tab="lage" class="on">Lage</button>
-    <button data-tab="radar">Radar</button>
+    <button data-tab="live" class="on">Live</button>
     <button data-tab="profil">Profil</button>
+    <button data-tab="rekorde">Rekorde</button>
     <button data-tab="archiv">Archiv</button>
   </nav>
   <div id="demo-banner" class="note" hidden>DEMO · simuliertes Gewitter (Zug aus WSW, 41 km/h). Server unter ⚙ verbinden.</div>
   <div id="error-banner" class="note err" hidden></div>
 
   <main>
-    <!-- ======================= LAGE ======================= -->
-    <section id="tab-lage" class="tab on">
-      <div class="panel status" id="status">
-        <div class="st-bar" id="st-bar"></div>
-        <div class="st-body">
-          <div class="st-row">
-            <span class="st-level mono" id="st-level">–</span>
-            <span class="st-name" id="st-name">Lade …</span>
-            <span class="st-score mono" title="Intensitätsindex 0–100">IDX <b id="st-score">–</b></span>
+    <!-- ======================= LIVE ======================= -->
+    <section id="tab-live" class="tab on">
+      <div class="statusbar" id="statusbar">
+        <span class="sb-lv mono" id="sb-lv">–</span>
+        <span class="sb-txt"><b id="sb-name">Lade …</b> <span id="sb-head"></span></span>
+        <span class="sb-idx mono" title="Intensitätsindex 0–100">IDX <b id="sb-idx">–</b></span>
+      </div>
+      <div id="dwd" class="dwd" hidden></div>
+
+      <div class="live-top">
+        <div class="panel flush">
+          <div class="sonar" id="sonar">
+            <div id="map"></div>
+            <div class="sweep" id="sweep"></div>
+            <svg id="scope" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"></svg>
+            <div class="hud tl mono" id="hud-tl"></div>
+            <div class="hud tr mono" id="ranges"><button data-r="25">25</button><button data-r="50" class="on">50</button><button data-r="100">100</button><span>km</span></div>
+            <div class="hud bl mono" id="hud-bl"></div>
+            <div class="hud br mono" id="hud-br"></div>
           </div>
-          <div class="st-scale" id="st-scale"></div>
-          <div class="st-head" id="st-head"></div>
-          <div class="st-eta mono" id="st-eta"></div>
+          <div class="tl">
+            <button id="btn-play" class="ibtn sm" aria-label="Abspielen">▶</button>
+            <input id="slider" type="range" min="0" max="0" value="0" aria-label="Zeit">
+            <span id="frame-label" class="mono">–</span>
+          </div>
+          <div class="legend-wrap">
+            <div class="legend" id="legend"></div>
+            <div class="toggles mono">
+              <label><input type="checkbox" id="lyr-tracks" checked> Zugbahnen</label>
+              <label><input type="checkbox" id="lyr-light" checked> Blitzring</label>
+              <label><input type="checkbox" id="lyr-sweep" checked> Sweep</label>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="ph">Höhenwinde <span class="ph-r" id="wp-src">Modell · Open-Meteo</span></div>
+          <div class="seg mono" id="wp-hours"></div>
+          <div id="windprof"></div>
+          <div class="chips mono" id="wp-chips"></div>
         </div>
       </div>
 
       <div class="panel">
-        <div class="ph">Messwerte und Analyse <span class="ph-r mono" id="age"></span></div>
-        <div class="grid" id="grid"></div>
+        <div class="ph">Aktuell · Station <span class="ph-r mono" id="age"></span></div>
+        <div class="now" id="now"></div>
       </div>
 
+      <div class="panel arrival" id="arrival"></div>
+
       <div class="panel">
-        <div class="ph">Meteogramm Station <span class="ph-r">letzte 90 min</span></div>
+        <div class="ph">Stormchaser-Parameter <span class="ph-r">Modell · nächste 12 h · vereinfachte Formeln</span></div>
+        <div class="params" id="params"></div>
+      </div>
+
+      <details class="panel more" id="more">
+        <summary class="ph">Verlauf · Bewertung · Meldungen · Zellen</summary>
+        <div class="ph" style="margin-top:8px">Meteogramm Station <span class="ph-r">letzte 90 min</span></div>
         <canvas id="meteo" class="chart"></canvas>
-      </div>
-
-      <div class="two">
-        <div class="panel">
-          <div class="ph">Bewertung</div>
-          <ul class="log mono" id="reasons"></ul>
+        <div class="two" style="margin-top:8px">
+          <div><div class="ph">Bewertung</div><ul class="log mono" id="reasons"></ul></div>
+          <div><div class="ph">Meldungen (Push)</div><ul class="log mono" id="sent"></ul></div>
         </div>
-        <div class="panel">
-          <div class="ph">Meldungen</div>
-          <ul class="log mono" id="sent"></ul>
-        </div>
-      </div>
-
-      <div class="panel" id="alerts-panel" hidden>
-        <div class="ph">Amtliche Warnungen · DWD</div>
-        <ul class="log" id="alerts"></ul>
-      </div>
-    </section>
-
-    <!-- ======================= RADAR ======================= -->
-    <section id="tab-radar" class="tab">
-      <div class="panel flush">
-        <div class="ph pad">Niederschlagsradar <span class="ph-r">DWD RADOLAN RV · 1 km · 5 min · Nowcast +2 h</span></div>
-        <div id="map"></div>
-        <div class="tl">
-          <button id="btn-play" class="ibtn sm">▶</button>
-          <input id="slider" type="range" min="0" max="0" value="0">
-          <span id="frame-label" class="mono">–</span>
-        </div>
-        <div class="legend-wrap">
-          <div class="legend" id="legend"></div>
-          <div class="toggles mono">
-            <label><input type="checkbox" id="lyr-rings" checked> Ringe</label>
-            <label><input type="checkbox" id="lyr-light" checked> Blitzring</label>
-            <label><input type="checkbox" id="lyr-cells" checked> Zellen</label>
-            <label><input type="checkbox" id="lyr-station" checked> Station</label>
-          </div>
-        </div>
-      </div>
-      <div class="panel">
-        <div class="ph">Erkannte Gewitterkerne <span class="ph-r">≥ 20 mm/h · Radar × Blitzentfernung</span></div>
-        <table class="tbl mono" id="cells"></table>
-        <p class="fn">Der Blitzsensor misst nur die Entfernung. Die Richtung ergibt sich aus dem Radarkern, der zur gemessenen Entfernung passt (◆ = Blitzzelle). Zugbahn aus Zellverfolgung über 10–25 min.</p>
-      </div>
+        <div class="ph" style="margin-top:8px">Radarzellen <span class="ph-r">≥ 20 mm/h · Zug aus Zellverfolgung</span></div>
+        <div class="tblwrap"><table class="tbl mono" id="cells"></table></div>
+        <p class="fn">Rotation = Abschätzung aus Helizität, Scherung, CAPE und Zellverhalten (Rechtsabweichung, Kernintensität). Echte Mesozyklonen-Erkennung bräuchte Doppler-Radialwind, der über die kostenlose Schnittstelle nicht verfügbar ist.</p>
+      </details>
     </section>
 
     <!-- ======================= PROFIL ======================= -->
     <section id="tab-profil" class="tab">
+      <div class="panel">
+        <div class="ph">Höhenwind · Zeit-Höhen-Schnitt <span class="ph-r">Windfahnen in kn · Farbe = Geschwindigkeit</span></div>
+        <canvas id="xsec" class="chart"></canvas>
+      </div>
       <div class="two">
         <div class="panel">
           <div class="ph">Hodograph <span class="ph-r" id="hodo-time">–</span></div>
           <div id="hodo"></div>
         </div>
         <div class="panel">
-          <div class="ph">Kinematik und Labilität</div>
-          <div class="grid g2" id="kin"></div>
+          <div class="ph">Vertikalprofil jetzt</div>
+          <table class="tbl mono" id="levels"></table>
+          <p class="fn">Quelle: Open-Meteo. Höhen über Grund aus Geopotential minus Geländehöhe. Scherung = Betrag der Windvektordifferenz. SRH = sturmrelative Helizität bezogen auf die Bunkers-Zugbahn (Rechtsläufer).</p>
         </div>
       </div>
+    </section>
+
+    <!-- ======================= REKORDE ======================= -->
+    <section id="tab-rekorde" class="tab">
       <div class="panel">
-        <div class="ph">Höhenwind · Zeit-Höhen-Schnitt <span class="ph-r">Windfahnen in kn · Farbe = Geschwindigkeit</span></div>
-        <canvas id="xsec" class="chart"></canvas>
+        <div class="ph">Gewitter-Rekorde am Wohnort <span class="ph-r" id="rec-ev-info"></span></div>
+        <div class="tblwrap"><table class="tbl mono rec" id="rec-events"></table></div>
+        <p class="fn">Aus den archivierten Gewittern (ab Warnstufe 3). Tippen öffnet das Gewitter im Archiv. Regenintensität in mm/h = Liter pro m² und Stunde.</p>
       </div>
       <div class="panel">
-        <div class="ph">Vertikalprofil jetzt</div>
-        <table class="tbl mono" id="levels"></table>
-        <p class="fn">Quelle: Open-Meteo (ICON/ECMWF-Mischung). Höhen über Grund aus Geopotential minus Geländehöhe. Scherung = Betrag der Windvektordifferenz. SRH = sturmrelative Helizität bezogen auf die Bunkers-Zugbahn (Rechtsläufer).</p>
+        <div class="ph">Stations-Rekorde <span class="ph-r" id="rec-st-info"></span></div>
+        <div class="tblwrap"><table class="tbl mono rec" id="rec-station"></table></div>
+        <p class="fn">Laufend aus allen Messwerten der Station, auch außerhalb von Gewittern (alle 2 min).</p>
       </div>
     </section>
 

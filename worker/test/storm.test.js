@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { analyze } from '../../public/shared/analysis.js';
+import { analyzeRadar } from '../../public/shared/radar-core.js';
+import { buildProfiles, kinematics } from '../../public/shared/env.js';
+import { demoSamples, demoEnv, demoRadarGrid, demoProfiles } from '../../public/shared/demo.js';
+import { rotationEstimate, chaserParams, paramClass } from '../../public/shared/storm.js';
+import { updateStationRecords, eventRecords } from '../../public/shared/records.js';
+
+const NOW = Date.parse('2026-07-15T15:30:00Z');
+
+function demoStatus() {
+  const samples = demoSamples(NOW), grid = demoRadarGrid(NOW, 100);
+  const env = { ...demoEnv(), ...demoProfiles(buildProfiles, kinematics, NOW) };
+  const pre = analyze({ samples, env, now: NOW });
+  const radar = analyzeRadar(grid, NOW, { strikeDistKm: pre.lightning.nearest10Km });
+  return { s: analyze({ samples, env, radar, now: NOW }), radar };
+}
+
+test('Radar: Zugbahn je Zelle (Richtung ONO, ~41 km/h) mit Vergangenheit', () => {
+  const { radar } = demoStatus();
+  const tracked = radar.cells.filter((c) => c.motion && !c.motion.estimated);
+  assert.ok(tracked.length >= 3, 'mehrere Zellen verfolgt');
+  for (const c of tracked) {
+    assert.ok(Math.abs(c.motion.dirToDeg - 65) <= 20, `Richtung ${c.motion.dirToDeg}`);
+    assert.ok(c.motion.speedKmh >= 30 && c.motion.speedKmh <= 55, `Tempo ${c.motion.speedKmh}`);
+    assert.ok(c.past.length >= 1);
+  }
+  assert.ok(radar.cells.some((c) => c.storm));
+});
+
+test('Rotationsabschätzung: Superzellen-Umfeld -> mindestens mäßig, ohne CAPE gedeckelt', () => {
+  const { s } = demoStatus();
+  const sc = s.radar.cells.find((c) => c.storm);
+  assert.ok(sc.rotation.level >= 2, `Stufe ${sc.rotation.level}`);
+  const weak = rotationEstimate(sc, { ...s.env, capeMax12: 100 });
+  assert.ok(weak.level === 0);
+  assert.equal(rotationEstimate(sc, null).level, 0);
+});
+
+test('Stormchaser-Parameter plausibel', () => {
+  const { s } = demoStatus();
+  const p = s.chaser;
+  assert.ok(p.scp > 1 && p.stp >= 0 && p.shear06kn > 30);
+  assert.equal(p.lcl, Math.round(125 * (s.station.tempC - s.station.dewC)));
+  assert.equal(paramClass('cape', 2100), 3);
+  assert.equal(paramClass('li', -6.2), 3);
+  assert.equal(paramClass('cape', null), -1);
+  assert.equal(chaserParams(null, null), null);
+});
+
+test('Rekorde: Station fortschreiben und Gewitter-Rekorde', () => {
+  const mk = (g, T) => ({ station: { gustKmh: g, gustMax10: g, tempC: T, rainRate: 0, pressHpa: 1010, pressJump: 0, tempDrop: 0 }, lightning: { strikes10: 0, ratePerMin: 0, active: false }, score: 0 });
+  let r = updateStationRecords(null, mk(40, 20), 1).rec;
+  r = updateStationRecords(r, mk(70, 25), 2).rec;
+  const u = updateStationRecords(r, mk(50, 10), 3);
+  assert.equal(u.rec.values.gust.v, 70); assert.equal(u.rec.values.gust.t, 2);
+  assert.equal(u.rec.values.tempMax.v, 25); assert.equal(u.rec.values.tempMin.v, 10);
+  assert.deepEqual(u.changed, ['tempMin']);
+  assert.equal(u.rec.since, 1);
+  const rows = eventRecords([{ id: 'a', start: 1, strikesTotal: 100, hailMaxCm: 2, nearestKm: 5 }, { id: 'b', start: 2, strikesTotal: 300, hailMeasuredCm: 1.5, nearestKm: 2 }]);
+  const get = (k) => rows.find((x) => x.key === k);
+  assert.equal(get('strikesTotal').best.e.id, 'b');
+  assert.equal(get('nearestKm').best.v, 2);
+  assert.equal(get('hail').best.v, 2);
+});

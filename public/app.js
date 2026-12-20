@@ -3,6 +3,8 @@ import { compassDe, buildProfiles, kinematics, windVector } from './shared/env.j
 import { analyzeRadar, decodeBrightSky, rateColor, RADAR_SCALE, RATE, findCells } from './shared/radar-core.js';
 import { demoSamples, demoEnv, demoRadarGrid, demoProfiles } from './shared/demo.js';
 import { updateEvent } from './shared/archive.js';
+import { rotationEstimate, paramClass } from './shared/storm.js';
+import { STATION_RECORDS, eventRecords } from './shared/records.js';
 
 // ============================================================ Grundlagen
 const $ = (id) => document.getElementById(id);
@@ -25,7 +27,7 @@ async function api(path, opt = {}) {
   return res;
 }
 
-const state = { status: null, grid: null, samples: [], log: [], events: null, eventCache: new Map(), demo: false, tab: 'lage' };
+const state = { status: null, grid: null, samples: [], log: [], events: null, eventCache: new Map(), demo: false, tab: 'live', records: null, gridT: 0, radarView: null };
 
 // ============================================================ Daten laden
 async function load(refresh = false) {
@@ -37,8 +39,9 @@ async function load(refresh = false) {
     const hist = await (await api('/api/history')).json().catch(() => ({}));
     state.samples = hist.samples || []; state.log = hist.log || [];
     render();
-    if (state.tab === 'radar' || !state.grid) loadRadar().catch((e) => showError('Radar: ' + e.message));
+    if (!state.grid || Date.now() - state.gridT > 4 * MIN) loadRadar().catch((e) => showError('Radar: ' + e.message));
     if (state.tab === 'archiv') loadEvents();
+    if (state.tab === 'rekorde') loadRecords();
   } catch (e) {
     if (!cfg.base && !localStorage.getItem('st.everConnected')) return loadDemo();
     showError('Keine Verbindung zum Stormtrace-Server: ' + e.message);
@@ -47,8 +50,8 @@ async function load(refresh = false) {
 
 async function loadRadar() {
   const j = await (await api('/api/radar?dist=100')).json();
-  state.grid = await decodeBrightSky(j, 100);
-  drawRadar();
+  state.grid = await decodeBrightSky(j, 100); state.gridT = Date.now();
+  render();
 }
 
 async function loadEvents() {
@@ -80,8 +83,9 @@ function loadDemo() {
     { t: now - 2 * MIN, title: '🌪 Böenfront erreicht dich', priority: 5 },
   ] });
   if (!state.events) state.events = demoArchive(now);
-  render(); drawRadar();
+  render();
   if (state.tab === 'archiv') renderArchive();
+  if (state.tab === 'rekorde') loadRecords();
 }
 
 // Beispiel-Archiv: das Demo-Gewitter um einige Tage verschoben durchsimuliert
@@ -117,13 +121,17 @@ function setTab(t) {
   state.tab = t;
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
   document.querySelectorAll('.tab').forEach((s) => s.classList.toggle('on', s.id === `tab-${t}`));
-  if (t === 'radar') { if (map) setTimeout(() => map.invalidateSize(), 50); if (!state.grid && !state.demo) loadRadar().catch((e) => showError('Radar: ' + e.message)); else drawRadar(); }
+  if (t === 'live') { render(); if (map) setTimeout(() => { map.invalidateSize(); fitRange(); }, 50); }
   if (t === 'profil') renderProfile();
+  if (t === 'rekorde') loadRecords();
   if (t === 'archiv') { if (state.events == null || !state.demo) loadEvents(); else renderArchive(); }
-  if (t === 'lage') drawMeteogram();
 }
 
-// ============================================================ LAGE
+// ============================================================ LIVE
+const C6 = (key, val, unit = '', sub = '', cls = '') => `<div class="${cls}"><div class="k">${key}</div><div class="v">${val}${unit ? `<small>${unit}</small>` : ''}</div><div class="s">${sub || '&nbsp;'}</div></div>`;
+const PCOL = ['#4caf50', '#c0ca33', '#ffb300', '#ff5722', '#e040fb'];
+const ROTCOL = ['#7c8797', '#e8d33a', '#ff9800', '#ff3d3d'];
+
 function render() {
   const s = state.status; if (!s) return;
   $('demo-banner').hidden = !state.demo;
@@ -132,70 +140,370 @@ function render() {
   $('coords').textContent = s.home ? `${fx(s.home.lat, 3)}N ${fx(s.home.lon, 3)}E` : '–';
   $('updated').textContent = hm(s.updated);
   $('chip').textContent = `L${s.level}`; $('chip').style.background = s.color;
-  $('st-level').textContent = `STUFE ${s.level}/5`;
-  $('st-name').textContent = s.levelName;
-  $('st-score').textContent = s.score;
-  $('st-scale').innerHTML = LEVELS.map((l) => `<i class="${l.level <= s.level && s.level > 0 ? 'on' : ''}" style="--c:${l.color}"></i>`).join('');
-  $('st-head').textContent = s.headline;
-  $('st-eta').innerHTML = s.eta && s.eta.minutes <= 180
-    ? `ETA ${hm(s.eta.at)} (+${s.eta.minutes} min) <small>· ${esc(s.eta.source)} · Sicherheit ${s.eta.confidence}${s.eta.all?.length > 1 ? ' · ' + s.eta.all.slice(1).map((e) => `${e.min}′ ${e.source.replace(/ \(.*\)/, '')}`).join(' · ') : ''}</small>`
-    : '';
-  const st = s.station;
-  $('age').textContent = st.sampleAgeMin != null ? `Station vor ${st.sampleAgeMin} min · ${st.source || ''}` : '';
+  $('sb-lv').textContent = `STUFE ${s.level}`; $('sb-name').textContent = s.levelName;
+  $('sb-head').textContent = s.level > 0 ? '· ' + s.headline : ''; $('sb-idx').textContent = s.score;
+  $('dwd').hidden = !s.alerts?.length;
+  $('dwd').innerHTML = (s.alerts || []).map((a) => `<div><b>DWD · ${esc(a.event)}</b> – ${esc(a.headline || '')}</div>`).join('');
+  if (state.tab !== 'live') return;
+  state.radarView = state.grid ? enrichRadar(analyzeRadar(state.grid, s.updated, { strikeDistKm: s.lightning.nearest10Km }), s) : s.radar;
+  renderNow(s); renderArrival(s); renderParams(s); renderWindProfile();
+  renderMore(s);
+  drawRadar();
+}
 
-  const L = s.lightning, e = s.env, k = e?.kinematics, r = s.radar, g = s.gust, hl = s.hail;
-  const C = (key, val, unit = '', sub = '', cls = '') => `<div class="cell ${cls}"><div class="k">${key}</div><div class="v">${val}${unit ? `<small>${unit}</small>` : ''}</div><div class="s">${sub || '&nbsp;'}</div></div>`;
-  const G = (t) => `<div class="grp">${t}</div>`;
-  const near = L.nearest10Km ?? L.nearestKm;
-  const mv = r?.motion;
-  $('grid').innerHTML = [
-    G('BLITZ'),
-    C('Distanz', L.active ? fi(near) : '–', 'km', L.active ? `letzter vor ${L.lastStrikeAgoMin}′` : 'keine (30′)', near != null && near <= 10 ? 'hot' : near != null && near <= 20 ? 'warm' : ''),
-    C('Rate', fx(L.ratePerMin), '/min', L.jump ? 'BLITZSPRUNG' : `${L.trend} (vorher ${fx(L.strikesPrev10 / 10)})`, L.jump ? 'hot' : ''),
-    C('Blitze 10′', L.strikes10, '', `30′ ${L.strikes30} · 60′ ${L.strikes60}`),
-    C('Annäherung', L.approach.speedKmh != null ? (L.approach.speedKmh > 0 ? '+' : '') + L.approach.speedKmh : '–', 'km/h', `${L.approach.state} · R² ${fx(L.approach.r2, 2)}`),
-    G('ZUGBAHN'),
-    C('Zelle', r?.stormCell ? `${fi(r.stormCell.distKm)} ${compassDe(r.stormCell.bearing)}` : '–', r?.stormCell ? 'km' : '', r?.stormCell ? `Kern ${fi(r.stormCell.maxMmH)} mm/h${r.stormCell.matchedLightning ? ' ◆' : ''}` : 'kein Kern ≥20 mm/h'),
-    C('Zug (Radar)', mv ? `${mv.speedKmh}` : '–', mv ? 'km/h' : '', mv ? `→ ${compassDe(mv.dirToDeg)} (${mv.dirToDeg}°)` : ''),
-    C('Zug (Modell)', k?.bunkersRM ? `${k.bunkersRM.speedKmh}` : e?.stormMotion ? `${e.stormMotion.speedKmh}` : '–', 'km/h', k?.bunkersRM ? `→ ${k.bunkersRM.toName} Bunkers RM` : e?.stormMotion ? `aus ${e.stormMotion.fromName}` : ''),
-    C('ETA', s.eta && s.eta.minutes <= 180 ? hm(s.eta.at) : '–', '', s.eta ? `+${s.eta.minutes} min · ${s.eta.confidence}` : '', s.eta && s.eta.minutes <= 20 ? 'hot' : ''),
-    G('WIND'),
-    C('Böe aktuell', fx(st.gustKmh), 'km/h', `Mittel ${fx(st.windKmh)} · ${st.windDirName}`, (st.gustKmh ?? 0) >= 60 ? 'hot' : ''),
-    C('Böe max 10′', fx(st.gustMax10), 'km/h', g.label),
-    C('Erwartet', fi(g.expectedKmh), 'km/h', g.hints[0] || (e ? `Modell ${fi(e.gustModelKmh)}` : ''), (g.expectedKmh ?? 0) >= 75 ? 'warm' : ''),
-    C('Böenfront', st.outflow ? 'JA' : 'nein', '', `Δp ${fx(st.pressJump)} · ΔT −${fx(st.tempDrop)}`, st.outflow ? 'hot' : ''),
-    G('NIEDERSCHLAG'),
-    C('Regenrate', fx(st.rainRate), 'mm/h', `Ereignis ${fx(st.rainEvent)} mm`),
-    C('Tagessumme', fx(st.rainDaily), 'mm', ''),
-    C('Radar Ort', r?.available ? fx(r.nowRateAtHome) : '–', 'mm/h', r?.available ? `Spitze Prog. ${fi(r.peakForecastMmH)}` : ''),
-    C('Starkregen in', r?.etaHeavyMin != null ? r.etaHeavyMin : '–', r?.etaHeavyMin != null ? 'min' : '', r?.etaRainMin != null ? `Regen in ${r.etaRainMin}′` : ''),
-    G('HAGEL'),
-    C('Max. (Schätz.)', hl.maxCm >= 1 ? fx(hl.maxCm) : '<1', 'cm', hl.label, hl.maxCm >= 2 ? 'hot' : hl.maxCm >= 1 ? 'warm' : ''),
-    C('Wahrsch.', hl.probability, '', ''),
-    C('SHIP', fx(hl.ship, 2), '', 'sig. Hagelparameter'),
-    C('Live-Hinweis', hl.hints.length ? hl.hints.length : '–', '', hl.hints[0] || ''),
-    G('STATION'),
-    C('Temperatur', fx(st.tempC), '°C', `Taupunkt ${fx(st.dewC)} · rF ${fi(st.humidity)}%`),
-    C('Luftdruck', fx(st.pressHpa), 'hPa', `3h ${st.pressTrend3h > 0 ? '+' : ''}${fx(st.pressTrend3h)}`),
-    C('Δp 15′', (st.pressJump > 0 ? '+' : '') + fx(st.pressJump), 'hPa', 'Gewitternase ≥1,2', st.pressJump >= 1.2 ? 'warm' : ''),
-    C('ΔT 20′', '−' + fx(st.tempDrop), 'K', 'Kaltluftausfluss ≥3', st.tempDrop >= 3 ? 'warm' : ''),
-    G('UMGEBUNG'),
-    C('CAPE', e ? fi(e.capeMax12) : '–', 'J/kg', e ? `jetzt ${fi(e.cape)} · LI ${fx(e.liMin12)}` : ''),
-    C('Scherung 0–6', fx(k?.shear06 ?? e?.shear06), 'm/s', k ? `0–1 km ${fx(k.shear01)}` : ''),
-    C('SRH 0–3', fi(k?.srh03), 'm²/s²', k ? k.rating : ''),
-    C('Gewitter-W.', e ? e.probability : '–', '%', e ? e.organisation : ''),
+function enrichRadar(r, s) {
+  if (!r?.cells) return r;
+  for (const c of r.cells) c.rotation = rotationEstimate(c, s.env, { jump: s.lightning.jump });
+  return r;
+}
+
+// ---- Aktuell (Station): nur das Wesentliche
+function renderNow(s) {
+  const st = s.station, L0 = s.lightning, near = L0.nearest10Km ?? L0.nearestKm;
+  $('age').textContent = st.sampleAgeMin != null ? `vor ${st.sampleAgeMin} min · ${st.source || ''}` : '';
+  $('now').innerHTML = [
+    C6('Blitz', L0.active ? fi(near) : '–', L0.active ? 'km' : '', L0.active ? `${fx(L0.ratePerMin)}/min · ${L0.trend}` : 'keine in 30 min', near != null && L0.active ? (near <= 10 ? 'hot' : near <= 20 ? 'warm' : '') : ''),
+    C6('Böe', fi(st.gustKmh), 'km/h', `Ø ${fi(st.windKmh)} ${st.windDirName || ''} · 10′ max ${fi(st.gustMax10)}`, (st.gustMax10 ?? 0) >= 60 ? 'hot' : (st.gustMax10 ?? 0) >= 40 ? 'warm' : ''),
+    C6('Regen', fx(st.rainRate), 'mm/h', `heute ${fx(st.rainDaily)} mm`, (st.rainRate ?? 0) >= 25 ? 'hot' : (st.rainRate ?? 0) >= 10 ? 'warm' : ''),
+    C6('Temperatur', fx(st.tempC), '°C', st.tempDrop >= 1 ? `20′ −${fx(st.tempDrop)} K` : '20′ stabil', st.tempDrop >= 3 ? 'warm' : ''),
+    C6('Luftdruck', fx(st.pressHpa), 'hPa', `3 h ${st.pressTrend3h > 0 ? '+' : ''}${fx(st.pressTrend3h)}${st.pressJump >= 0.5 ? ` · 15′ +${fx(st.pressJump)}` : ''}`, st.outflow ? 'hot' : st.pressJump >= 1.2 ? 'warm' : ''),
+    C6('Taupunkt', fx(st.dewC), '°C', `rF ${fi(st.humidity)} %`),
   ].join('');
+}
 
+// ---- Ankunft
+function renderArrival(s) {
+  const L0 = s.lightning, near = L0.nearest10Km ?? L0.nearestKm, e = s.env, rv = state.radarView;
+  const sc = rv?.cells?.find((c) => c.storm) || null;
+  const mv = sc?.motion || s.radar?.motion;
+  const eta = s.eta && s.eta.minutes <= 180 ? s.eta : null;
+  let head;
+  if (eta) {
+    head = `<div class="arr-main"><span class="arr-min">${eta.minutes <= 0 ? 'jetzt' : eta.minutes}<small>${eta.minutes <= 0 ? '' : 'min'}</small></span>
+      <span class="arr-sub">Ankunft ca. <b>${hm(eta.at)}</b>${sc ? ` · aus <b>${compassDe(sc.bearing)}</b>` : ''}${mv ? ` · Zug <b>${mv.speedKmh} km/h</b> → ${compassDe(mv.dirToDeg)}` : ''}<br>Sicherheit ${eta.confidence} · ${esc(eta.source)}</span></div>`;
+  } else if (L0.active) {
+    const miss = mv?.missKm != null && mv.missKm > 5 ? ` · Zugbahn verfehlt dich um ~${mv.missKm} km` : '';
+    head = `<div class="arr-quiet">Gewitter in ${fi(near)} km – ${L0.approach.state}</div><div class="arr-sub">Keine Ankunft berechenbar${miss}.</div>`;
+  } else {
+    head = `<div class="arr-quiet">Kein Gewitter im Anmarsch</div><div class="arr-sub">${e ? `Gewitterpotenzial heute <b>${e.potentialLabel}</b> (${e.probability} %)${e.thunderHours?.length ? ` · am ehesten ${e.thunderHours.slice(0, 3).join(', ')}` : ''}` : 'Keine Modelldaten'}</div>`;
+  }
+  const active = eta || L0.active;
+  const g = s.gust, hl = s.hail, rot = sc?.rotation;
+  const rain = Math.max(rv?.peakForecastMmH ?? 0, active ? sc?.maxMmH ?? 0 : 0);
+  $('arrival').innerHTML = `<div class="ph">${active ? 'Ankunft Gewitter' : 'Ausblick'} <span class="ph-r">${active ? 'Erwartung bei Durchzug' : 'Potenzial laut Modell'}</span></div>${head}
+    <div class="expect">
+      ${C6('Böen bis', fi(g.expectedKmh), 'km/h', g.label)}
+      ${C6('Hagel', hl.maxCm >= 1 ? '≤ ' + fx(hl.maxCm) : '< 1', 'cm', `Wahrsch. ${hl.probability}`)}
+      ${C6('Regen bis', rain ? fi(rain) : '–', rain ? 'mm/h' : '', rv?.etaHeavyMin != null ? `Starkregen in ${rv.etaHeavyMin}′` : rv?.etaRainMin != null ? `Regen in ${rv.etaRainMin}′` : 'Radar-Nowcast 2 h')}
+      ${C6('Blitze', active ? fx(L0.ratePerMin) : e ? e.probability : '–', active ? '/min' : '%', active ? `${L0.strikes10} in 10′${L0.jump ? ' · SPRUNG' : ''}` : 'Gewitter-Wahrsch.')}
+      ${C6('Rotation', rot ? rot.label : '–', '', rot ? `Verdacht ${rot.score}/100${rot.sense === 'antizyklonal' && rot.level ? ' · LM' : ''}` : 'keine Zelle')}
+      ${C6('Intensität', s.score, '/100', `Stufe ${s.level} · ${s.levelName}`)}
+    </div>`;
+}
+
+// ---- Stormchaser-Parameter
+function renderParams(s) {
+  const p = s.chaser;
+  if (!p) { $('params').innerHTML = '<div style="grid-column:1/-1"><div class="s">Keine Modelldaten</div></div>'; return; }
+  const P = (key, label, v, unit, sub, dec = 0) => {
+    const c = paramClass(key, v);
+    return `<div style="${c >= 0 ? `--pc:${PCOL[c]}` : ''}"><div class="k">${label}</div><div class="v">${v == null ? '–' : fx(v, dec)}${unit ? `<small>${unit}</small>` : ''}</div><div class="s">${sub || '&nbsp;'}</div></div>`;
+  };
+  const rm = p.bunkersRM, mw = p.meanWind;
+  $('params').innerHTML = [
+    P('cape', 'CAPE', p.cape, 'J/kg', `jetzt ${fi(p.capeNow)}`),
+    P('li', 'LI', p.li, '', 'Lifted Index', 1),
+    P('cin', 'CIN', p.cin, 'J/kg', 'Deckel'),
+    P('lapse', 'Lapse 7–5', p.lapse, 'K/km', '700–500 hPa', 1),
+    P('shear06kn', 'BS 0–6', p.shear06kn, 'kn', 'Bulk Shear'),
+    P('shear01kn', 'BS 0–1', p.shear01kn, 'kn', 'bodennah'),
+    P('srh03', 'SRH 0–3', p.srh03, 'm²/s²', 'Helizität'),
+    P('srh01', 'SRH 0–1', p.srh01, 'm²/s²', 'Helizität'),
+    P('scp', 'SCP', p.scp, '', 'Superzellen', 1),
+    P('stp', 'STP', p.stp, '', 'Tornado', 1),
+    P('ship', 'SHIP', p.ship, '', 'großer Hagel', 1),
+    P('lcl', 'LCL', p.lcl, 'm', 'Wolkenbasis'),
+    P('', 'Nullgrad', p.freezing, 'm', 'ü. NN'),
+    P('', 'Zug RM', rm?.speedKmh, 'km/h', rm ? `→ ${rm.toName} (Bunkers)` : ''),
+    P('', 'Mittelwind', mw?.speedKmh, 'km/h', mw ? `→ ${mw.toName} 0–6 km` : ''),
+    P('', 'Gewitter', p.probability, '%', p.organisation),
+  ].join('');
+}
+
+// ---- Details
+function renderMore(s) {
   $('reasons').innerHTML = (s.reasons.length ? s.reasons : ['Keine Auffälligkeiten']).map((x) => `<li><span class="t">›</span>${esc(x)}</li>`).join('') +
     (s.errors || []).map((x) => `<li style="color:#e8a05a"><span class="t">!</span>${esc(x)}</li>`).join('');
   const sent = [...(state.log || [])].reverse().slice(0, 8);
   $('sent').innerHTML = sent.length ? sent.map((m) => `<li><span class="t">${hm(m.t)}</span><span class="p" style="color:${['', '#7c8797', '#7c8797', '#e8b33a', '#ef6c00', '#ff5252'][m.priority] || '#7c8797'}">P${m.priority}</span><span>${esc(m.title)}</span></li>`).join('') : '<li><span class="t">–</span>keine</li>';
-  $('alerts-panel').hidden = !s.alerts?.length;
-  $('alerts').innerHTML = (s.alerts || []).map((a) => `<li><div><b>${esc(a.headline || a.event)}</b><div class="fn">${esc((a.description || '').slice(0, 300))}</div></div></li>`).join('');
+  const cells = state.radarView?.cells || [];
+  $('cells').innerHTML = '<thead><tr><th>Zelle</th><th>Dist</th><th>Peilung</th><th>Kern mm/h</th><th>km²</th><th>Zug</th><th>Rotation</th></tr></thead><tbody>' +
+    (cells.length ? cells.map((c, i) => `<tr class="${c.storm ? 'hl' : ''}"><td>${c.lightning ? '⚡' : c.storm ? '◆' : i + 1}</td><td>${c.distKm} km</td><td>${c.bearing}° ${compassDe(c.bearing)}</td><td>${c.maxMmH}</td><td>${c.areaKm2}</td><td>${c.motion ? `${c.motion.speedKmh} km/h → ${compassDe(c.motion.dirToDeg)}${c.motion.estimated ? ' ~' : ''}` : '–'}</td><td>${c.rotation ? `${c.rotation.label} (${c.rotation.score})` : '–'}</td></tr>`).join('') : '<tr><td colspan="7">keine Zellen ≥ 20 mm/h im Umkreis</td></tr>') + '</tbody>';
+  if ($('more').open) drawMeteogram();
+}
+$('more').addEventListener('toggle', () => { if ($('more').open) drawMeteogram(); });
 
-  drawMeteogram();
-  if (state.tab === 'profil') renderProfile();
-  if (map) updateOverlays();
+// ============================================================ SONAR-RADAR
+let map, overlay, frameIdx = 0, playing = null, range = +(localStorage.getItem('st.range') || 50);
+const frameCache = new Map();
+const SWEEP_MS = 5000;
+const kmToLatLng = (h, dx, dy) => [h.lat + dy / 111.32, h.lon + dx / (111.32 * Math.cos((h.lat * Math.PI) / 180))];
+
+function initMap(h) {
+  map = L.map('map', { zoomControl: false, attributionControl: true, dragging: false, touchZoom: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, zoomSnap: 0, tap: false, inertia: false });
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 13, className: 'basemap-dark', attribution: '© OpenStreetMap · DWD' }).addTo(map);
+  map.attributionControl.setPrefix(false);
+  fitRange();
+  if (!initMap.once) { initMap.once = true; new ResizeObserver(() => { if (map) { map.invalidateSize(); fitRange(); } }).observe($('sonar')); requestAnimationFrame(sweepLoop); }
+}
+
+function fitRange() {
+  const h = state.status?.home; if (!map || !h) return;
+  const R = range * 1.1;
+  map.fitBounds([kmToLatLng(h, -R, -R), kmToLatLng(h, R, R)], { padding: [0, 0], animate: false });
+  map.setView([h.lat, h.lon], map.getZoom(), { animate: false });
+  drawScope();
+}
+document.querySelectorAll('#ranges button').forEach((b) => b.addEventListener('click', () => {
+  range = +b.dataset.r; localStorage.setItem('st.range', String(range));
+  document.querySelectorAll('#ranges button').forEach((x) => x.classList.toggle('on', x === b));
+  fitRange();
+}));
+document.querySelectorAll('#ranges button').forEach((x) => x.classList.toggle('on', +x.dataset.r === range));
+['lyr-tracks', 'lyr-light'].forEach((id) => $(id).addEventListener('change', drawScope));
+$('lyr-sweep').addEventListener('change', (e) => { $('sweep').classList.toggle('off', !e.target.checked); localStorage.setItem('st.sweep', e.target.checked ? '1' : '0'); });
+$('lyr-sweep').checked = localStorage.getItem('st.sweep') !== '0'; $('sweep').classList.toggle('off', !$('lyr-sweep').checked);
+
+// Bildschirmposition (px im Sonar) für km Ost/Nord
+function P(e, n) {
+  const h = state.status.home, p = map.latLngToContainerPoint(kmToLatLng(h, e, n));
+  return [p.x, p.y];
+}
+
+let blips = [];
+function drawScope() {
+  const s = state.status, svg = $('scope'); if (!s?.home || !map) return;
+  const W = $('sonar').clientWidth, H = $('sonar').clientHeight; if (!W) return;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const [cx, cy] = P(0, 0), Rpx = Math.abs(P(0, range)[1] - cy), kpx = Rpx / range;
+  const G = '#3dffa0';
+  const sw = $('sweep'); Object.assign(sw.style, { left: `${cx - Rpx}px`, top: `${cy - Rpx}px`, width: `${2 * Rpx}px`, height: `${2 * Rpx}px` });
+  let o = `<defs><radialGradient id="vig" cx="50%" cy="50%" r="50%"><stop offset="70%" stop-color="#000" stop-opacity="0"/><stop offset="100%" stop-color="#000" stop-opacity=".45"/></radialGradient>
+    <marker id="ah" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/></marker></defs>`;
+  // Außenbereich abdunkeln, Vignette
+  o += `<path d="M0 0H${W}V${H}H0Z M${cx - Rpx} ${cy}a${Rpx} ${Rpx} 0 1 0 ${2 * Rpx} 0a${Rpx} ${Rpx} 0 1 0 ${-2 * Rpx} 0Z" fill="#010304" fill-opacity=".9" fill-rule="evenodd"/>`;
+  o += `<circle cx="${cx}" cy="${cy}" r="${Rpx}" fill="url(#vig)"/>`;
+  // Entfernungsringe
+  const step = { 25: 5, 50: 10, 100: 20 }[range] || range / 5;
+  for (let km = step; km <= range + 0.1; km += step) {
+    const r = km * kpx, last = km >= range - 0.1;
+    o += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${G}" stroke-opacity="${last ? 0.75 : 0.28}" stroke-width="${last ? 1.5 : 1}"/>`;
+    o += `<text x="${cx + r * 0.707 + 3}" y="${cy - r * 0.707 - 3}" class="sc-t" fill="${G}" fill-opacity=".8">${km}</text>`;
+  }
+  // Fadenkreuz und Peilstriche
+  for (const a of [0, 45, 90, 135]) { const r = (a * Math.PI) / 180, dx = Math.sin(r) * Rpx, dy = Math.cos(r) * Rpx; o += `<line x1="${cx - dx}" y1="${cy + dy}" x2="${cx + dx}" y2="${cy - dy}" stroke="${G}" stroke-opacity="${a % 90 ? 0.1 : 0.2}"/>`; }
+  for (let a = 0; a < 360; a += 5) {
+    const r = (a * Math.PI) / 180, l = a % 30 === 0 ? 10 : a % 10 === 0 ? 6 : 3, sx = Math.sin(r), sy = -Math.cos(r);
+    o += `<line x1="${cx + sx * Rpx}" y1="${cy + sy * Rpx}" x2="${cx + sx * (Rpx - l)}" y2="${cy + sy * (Rpx - l)}" stroke="${G}" stroke-opacity=".8"/>`;
+    if (a % 30 === 0) {
+      const lab = { 0: 'N', 90: 'O', 180: 'S', 270: 'W' }[a] ?? String(a).padStart(3, '0');
+      o += `<text x="${cx + sx * (Rpx - 20)}" y="${cy + sy * (Rpx - 20) + 3.5}" text-anchor="middle" class="sc-t${a % 90 ? '' : ' sc-c'}" fill="${G}">${lab}</text>`;
+    }
+  }
+  const L0 = s.lightning, d = L0.nearest10Km ?? L0.nearestKm;
+  // Blitzring der Station (Entfernung ohne Richtung)
+  if (L0.active && d != null && d <= range && $('lyr-light').checked)
+    o += `<circle cx="${cx}" cy="${cy}" r="${d * kpx}" fill="none" stroke="#ffd84a" stroke-width="2" stroke-dasharray="6 4" class="pulse"/><text x="${cx}" y="${cy + d * kpx + 12}" text-anchor="middle" class="sc-t" fill="#ffd84a">⚡ ${d} km</text>`;
+  // Zellen: Zugbahn (Vergangenheit + 60 min), Rotationsanzeige
+  blips = [];
+  o += `<clipPath id="cc"><circle cx="${cx}" cy="${cy}" r="${Rpx}"/></clipPath><g clip-path="url(#cc)">`;
+  let nLab = 0;
+  const cells = (state.radarView?.cells || []).filter((c) => Math.hypot(c.e, c.n) <= range * 1.05);
+  for (const c of cells) {
+    const [x, y] = P(c.e, c.n), m = c.motion;
+    const col = c.maxMmH >= 100 ? '#ff4df0' : c.maxMmH >= 60 ? '#ff3d3d' : c.maxMmH >= 35 ? '#ff9800' : '#ffd84a';
+    if ($('lyr-tracks').checked) {
+      if (c.past?.length) o += `<polyline points="${[[x, y], ...c.past.map((q) => P(q.e, q.n))].map((p) => p.join(',')).join(' ')}" fill="none" stroke="#9fb3c8" stroke-opacity=".7" stroke-width="1.5" stroke-dasharray="1 3"/>`;
+      if (m && m.speedKmh >= 5) {
+        const pt = (min) => P(c.e + (m.u * min) / 60, c.n + (m.v * min) / 60);
+        if (c.storm) {
+          // Unsicherheitskegel ±15°
+          const pts = [[x, y]]; for (let a = -15; a <= 15; a += 5) { const r = ((m.dirToDeg + a) * Math.PI) / 180, dk = m.speedKmh; pts.push(P(c.e + Math.sin(r) * dk, c.n + Math.cos(r) * dk)); }
+          o += `<polygon points="${pts.map((p) => p.join(',')).join(' ')}" fill="${col}" fill-opacity=".10" stroke="none"/>`;
+        }
+        const [ex, ey] = pt(60);
+        o += `<line x1="${x}" y1="${y}" x2="${ex}" y2="${ey}" stroke="${c.storm ? '#fff' : '#cfd8e3'}" stroke-width="${c.storm ? 2 : 1.3}" stroke-opacity="${m.estimated ? 0.5 : 0.95}" ${m.estimated ? 'stroke-dasharray="4 3"' : ''} marker-end="url(#ah)"/>`;
+        for (const min of [15, 30, 45]) { const [tx, ty] = pt(min); o += `<circle cx="${tx}" cy="${ty}" r="2.4" fill="#fff"/>${c.storm ? `<text x="${tx + 5}" y="${ty - 4}" class="sc-t" fill="#fff">${min}′</text>` : ''}`; }
+      }
+    }
+    const rl = c.rotation?.level || 0;
+    o += `<g class="blip" data-b="${c.bearing}"><circle cx="${x}" cy="${y}" r="13" fill="${col}" fill-opacity="0" class="halo"/>`;
+    o += `<circle cx="${x}" cy="${y}" r="${c.storm ? 7 : 5.5}" fill="${col}" fill-opacity=".35" stroke="${col}" stroke-width="2"/>`;
+    if (rl >= 1) {
+      const rr = 15, rc = ROTCOL[rl], spin = c.rotation.sense === 'antizyklonal' ? 360 : -360;
+      o += `<g><path d="M${x + rr} ${y} A${rr} ${rr} 0 1 0 ${x} ${y + rr}" fill="none" stroke="${rc}" stroke-width="2.2" marker-end="url(#ah)"/><animateTransform attributeName="transform" type="rotate" from="0 ${x} ${y}" to="${spin} ${x} ${y}" dur="${[0, 3, 2, 1.2][rl]}s" repeatCount="indefinite"/></g>`;
+    }
+    const lab = c.storm ? `${c.lightning ? '⚡ ' : ''}${c.maxMmH} mm/h${rl ? ` · ROT ${c.rotation.label}` : ''}` : `${c.maxMmH}${rl >= 2 ? ' · ROT' : ''}`;
+    if (c.storm || (nLab < 3 && (c.maxMmH >= 50 || rl >= 2))) { nLab++; o += `<text x="${x + 11}" y="${y - 9}" class="sc-t sc-l" fill="#eafff3">${lab}</text>`; }
+    o += '</g>';
+  }
+  o += '</g>';
+  // Zuhause + Windpfeil der Station
+  const st = s.station;
+  if (st.windDir != null && (st.windKmh ?? 0) >= 1) {
+    const r = (((st.windDir + 180) % 360) * Math.PI) / 180, l = 14 + Math.min(26, (st.gustKmh ?? 0) / 3);
+    o += `<line x1="${cx}" y1="${cy}" x2="${cx + Math.sin(r) * l}" y2="${cy - Math.cos(r) * l}" stroke="#56c2e6" stroke-width="2.2" marker-end="url(#ah)"/>`;
+  }
+  o += `<circle cx="${cx}" cy="${cy}" r="4.5" fill="#fff" stroke="#2f7bff" stroke-width="2.5"/>`;
+  svg.innerHTML = o;
+  blips = [...svg.querySelectorAll('.blip')].map((g) => ({ b: +g.dataset.b, halo: g.querySelector('.halo') }));
+  drawHud();
+}
+
+function sweepLoop(t) {
+  const a = ((t % SWEEP_MS) / SWEEP_MS) * 360;
+  if ($('lyr-sweep').checked) {
+    $('sweep').style.transform = `rotate(${a}deg)`;
+    for (const bl of blips) { const dd = (a - bl.b + 360) % 360; bl.halo.setAttribute('fill-opacity', dd < 70 ? ((1 - dd / 70) * 0.55).toFixed(2) : '0'); }
+  }
+  requestAnimationFrame(sweepLoop);
+}
+
+function drawHud() {
+  const s = state.status, L0 = s.lightning, st = s.station, d = L0.nearest10Km ?? L0.nearestKm;
+  const f = state.grid?.frames[frameIdx], fc = f && f.t > s.updated + 2.5 * MIN;
+  $('hud-tl').innerHTML = `RADOLAN · ${f ? hm(f.t) : '–'}<br>${f ? (fc ? `<span class="fc">PROGNOSE +${Math.round((f.t - s.updated) / MIN)}′</span>` : 'MESSUNG') : 'kein Radar'}`;
+  $('hud-bl').innerHTML = `STATION<br>${L0.active ? `<span class="${d <= 10 ? 'hot' : 'warm'}">⚡ ${d} km · ${fx(L0.ratePerMin)}/min</span>` : '⚡ keine'}<br>Böe ${fi(st.gustKmh)} km/h ${st.windDirName || ''}`;
+  const sc = state.radarView?.cells?.find((c) => c.storm), m = sc?.motion, eta = s.eta && s.eta.minutes <= 180 ? s.eta : null;
+  $('hud-br').innerHTML = sc ? `${sc.lightning ? '⚡ ' : ''}ZELLE ${sc.distKm} km ${compassDe(sc.bearing)}<br>${m ? `→ ${compassDe(m.dirToDeg)} ${m.speedKmh} km/h${m.estimated ? ' ~' : ''}` : 'Zug unbekannt'}${sc.rotation?.level ? `<br><span class="warn">ROTATION ${sc.rotation.label.toUpperCase()}</span>` : ''}${eta ? `<br><span class="big">ETA ${eta.minutes}′</span>` : ''}` : 'keine Zelle ≥ 20 mm/h';
+}
+
+function showFrame(i) {
+  const grid = state.grid, s = state.status; if (!grid?.frames[i] || !map) return;
+  frameIdx = i; $('slider').value = String(i);
+  const f = grid.frames[i], h = s.home; let sw, ne, box = null;
+  if (grid.corners) {
+    const c = Object.values(grid.corners);
+    box = { w: Math.min(...c.map((p) => p[0])), e: Math.max(...c.map((p) => p[0])), s: Math.min(...c.map((p) => p[1])), n: Math.max(...c.map((p) => p[1])) };
+    sw = [box.s, box.w]; ne = [box.n, box.e];
+  } else {
+    const k = grid.kmPerPx || 1;
+    sw = kmToLatLng(h, (-grid.home.x - 0.5) * k, (-(grid.h - 1 - grid.home.y) - 0.5) * k);
+    ne = kmToLatLng(h, (grid.w - 1 - grid.home.x + 0.5) * k, (grid.home.y + 0.5) * k);
+  }
+  let url = frameCache.get(f); if (!url) { url = frameImage(grid, f, box); frameCache.set(f, url); }
+  if (!overlay) overlay = L.imageOverlay(url, [sw, ne], { opacity: 0.9 }).addTo(map);
+  else { overlay.setUrl(url); overlay.setBounds(L.latLngBounds(sw, ne)); }
+  const fc = f.t > s.updated + 2.5 * MIN, lbl = $('frame-label');
+  lbl.textContent = `${hm(f.t)} ${fc ? `+${Math.round((f.t - s.updated) / MIN)}′` : 'MESSUNG'}`;
+  lbl.classList.toggle('fc', fc);
+  drawHud();
+}
+
+function drawRadar() {
+  const s = state.status, grid = state.grid; if (!s?.home || state.tab !== 'live') return;
+  if (!map) initMap(s.home);
+  frameCache.clear(); drawScope();
+  if (!grid) return;
+  $('slider').max = String(grid.frames.length - 1);
+  let last = 0; grid.frames.forEach((f, i) => { if (f.t <= s.updated + 2.5 * MIN) last = i; });
+  if (!playing) showFrame(last);
+  $('legend').innerHTML = RADAR_SCALE.map(([t, c]) => `<span><i style="background:rgba(${c[0]},${c[1]},${c[2]},${c[3] / 255})"></i>${String(t).replace('.', ',')}</span>`).join('') + '<span style="width:auto;margin-left:4px">mm/h</span>';
+}
+$('slider').addEventListener('input', (e) => { stopPlay(); showFrame(+e.target.value); });
+function stopPlay() { if (playing) { clearInterval(playing); playing = null; $('btn-play').textContent = '▶'; } }
+$('btn-play').addEventListener('click', () => {
+  if (playing) return stopPlay();
+  $('btn-play').textContent = '❚❚';
+  playing = setInterval(() => showFrame((frameIdx + 1) % (state.grid?.frames.length || 1)), 400);
+});
+
+// ============================================================ HÖHENWINDE (geschichtet, Windfahnen + Zahlen)
+let wpHour = 0;
+function barbSvg(x, y, kn, dirFrom, col, len = 26) {
+  const a = (dirFrom * Math.PI) / 180, ux = Math.sin(a), uy = -Math.cos(a), px = -uy, py = ux;
+  if (kn < 2.5) return `<circle cx="${x}" cy="${y}" r="4" fill="none" stroke="${col}" stroke-width="1.5"/>`;
+  const ex = x + ux * len, ey = y + uy * len;
+  let o = `<circle cx="${x}" cy="${y}" r="2" fill="${col}"/><line x1="${x}" y1="${y}" x2="${ex}" y2="${ey}" stroke="${col}" stroke-width="1.8" stroke-linecap="round"/>`;
+  let rest = Math.round(kn / 5) * 5, pos = 0;
+  while (rest >= 50) { const bx = ex - ux * pos, by = ey - uy * pos; o += `<path d="M${bx} ${by} L${bx + px * 10 - ux * 3} ${by + py * 10 - uy * 3} L${bx - ux * 6} ${by - uy * 6} Z" fill="${col}"/>`; pos += 7.5; rest -= 50; }
+  while (rest >= 10) { const bx = ex - ux * pos, by = ey - uy * pos; o += `<line x1="${bx}" y1="${by}" x2="${bx + px * 10 + ux * 3}" y2="${by + py * 10 + uy * 3}" stroke="${col}" stroke-width="1.8" stroke-linecap="round"/>`; pos += 4.5; rest -= 10; }
+  if (rest >= 5) { if (pos === 0) pos = 4.5; const bx = ex - ux * pos, by = ey - uy * pos; o += `<line x1="${bx}" y1="${by}" x2="${bx + px * 5.5 + ux * 1.6}" y2="${by + py * 5.5 + uy * 1.6}" stroke="${col}" stroke-width="1.8" stroke-linecap="round"/>`; }
+  return o;
+}
+
+function renderWindProfile() {
+  const e = state.status?.env, profs = e?.profiles || [];
+  if (!profs.length) { $('windprof').innerHTML = '<p class="fn">Keine Höhenwind-Daten (Open-Meteo nicht erreichbar).</p>'; $('wp-hours').innerHTML = ''; $('wp-chips').innerHTML = ''; return; }
+  const opts = [0, 3, 6, 9].filter((i) => profs[i]);
+  if (!opts.includes(wpHour)) wpHour = 0;
+  $('wp-hours').innerHTML = opts.map((i) => `<button data-h="${i}" class="${i === wpHour ? 'on' : ''}">${i ? `+${i} h` : 'jetzt'} <span style="color:var(--dim)">${profs[i].time.slice(11, 16)}</span></button>`).join('');
+  $('wp-hours').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { wpHour = +b.dataset.h; renderWindProfile(); }));
+  const pr = profs[wpHour], k = kinematics(pr.levels);
+  const lv = [...pr.levels].reverse(); // oben zuerst
+  const W = 380, rowH = 36, top = 18, H = top + lv.length * rowH + 4, x0 = 64;
+  const maxKmh = Math.max(100, Math.ceil(Math.max(...lv.map((l) => l.spd * 3.6)) / 50) * 50);
+  const jet = lv.reduce((b, l) => (l.spd > b.spd ? l : b), lv[0]);
+  let o = `<svg viewBox="0 0 ${W} ${H}">`;
+  // Kopfzeile
+  o += `<g font-size="9" fill="#4b5565"><text x="4" y="11">HÖHE</text><text x="${x0 + 30}" y="11" text-anchor="middle">FAHNE</text><text x="${x0 + 66}" y="11">RICHTUNG</text><text x="${x0 + 186}" y="11" text-anchor="end">kn</text><text x="${x0 + 238}" y="11" text-anchor="end">km/h</text><text x="${W - 4}" y="11" text-anchor="end">T °C</text></g>`;
+  lv.forEach((l, i) => {
+    const y0 = top + i * rowH, yc = y0 + rowH / 2, kmh = l.spd * 3.6, kn = l.spd * 1.944, col = speedColor(kmh);
+    // Schichtband mit Geschwindigkeitsbalken (ergibt die Profilform)
+    o += `<rect x="${x0}" y="${y0 + 1}" width="${W - x0}" height="${rowH - 2}" fill="${i % 2 ? '#0f141c' : '#121925'}"/>`;
+    o += `<rect x="${x0}" y="${y0 + 1}" width="${((W - x0) * Math.min(kmh, maxKmh)) / maxKmh}" height="${rowH - 2}" fill="${col}" fill-opacity=".16"/>`;
+    o += `<rect x="${x0}" y="${y0 + 1}" width="3" height="${rowH - 2}" fill="${col}"/>`;
+    // Höhe links
+    const zTxt = l.z >= 1000 ? `${fx(l.z / 1000)}` : `${fi(l.z)}`, zU = l.z >= 1000 ? 'km' : 'm';
+    o += `<text x="${x0 - 22}" y="${yc + 1}" text-anchor="end" font-size="13" font-weight="700" fill="#d3dae4">${l.label === '10 m' ? '10' : zTxt}</text><text x="${x0 - 19}" y="${yc + 1}" font-size="9" fill="#7c8797">${l.label === '10 m' ? 'm' : zU}</text>`;
+    o += `<text x="${x0 - 6}" y="${yc + 12}" text-anchor="end" font-size="8.5" fill="#4b5565">${l.label === '10 m' ? 'Boden' : l.label}</text>`;
+    // Fahne
+    o += barbSvg(x0 + 30, yc + 4, kn, l.dir, col, 22);
+    // Zahlen
+    o += `<text x="${x0 + 66}" y="${yc + 4}" font-size="13" font-weight="600" fill="#d3dae4">${String(Math.round(l.dir) % 360).padStart(3, '0')}°</text><text x="${x0 + 106}" y="${yc + 4}" font-size="10" fill="#7c8797">${compassDe(l.dir)}</text>`;
+    o += `<text x="${x0 + 186}" y="${yc + 5}" text-anchor="end" font-size="16" font-weight="700" fill="${col}">${fi(kn)}</text>`;
+    o += `<text x="${x0 + 238}" y="${yc + 4}" text-anchor="end" font-size="11" fill="#9aa6b8">${fi(kmh)}</text>`;
+    o += `<text x="${W - 4}" y="${yc + 4}" text-anchor="end" font-size="10" fill="#7c8797">${l.t != null ? fx(l.t, 0) : '–'}</text>`;
+    if (l === jet && kmh >= 80) o += `<text x="${x0 + 196}" y="${y0 + 10}" font-size="8" fill="${col}" font-weight="700">JET</text>`;
+  });
+  // Achse links
+  o += `<line x1="${x0 - 0.5}" y1="${top}" x2="${x0 - 0.5}" y2="${H - 4}" stroke="#2a3544"/>`;
+  o += '</svg>';
+  $('windprof').innerHTML = o;
+  const kn = (ms) => (ms == null ? '–' : fi(ms * 1.944));
+  $('wp-chips').innerHTML = [
+    `<span>Scherung 0–6 km <b>${kn(k.shear06)} kn</b></span>`, `<span>0–1 km <b>${kn(k.shear01)} kn</b></span>`,
+    `<span>SRH 0–3 <b>${fi(k.srh03)}</b> m²/s²</span>`,
+    k.bunkersRM ? `<span>Zellzug RM <b>→ ${k.bunkersRM.toName} ${k.bunkersRM.speedKmh} km/h</b></span>` : '',
+    `<span><b>${esc(k.rating)}</b></span>`,
+  ].join('');
+  $('wp-src').textContent = `${pr.time.replace('T', ' ')} · Open-Meteo`;
+}
+
+// ============================================================ REKORDE
+async function loadRecords() {
+  if (!state.demo) {
+    try { state.records = await (await api('/api/records')).json(); } catch (e) { showError('Rekorde: ' + e.message); }
+    if (state.events == null) { try { state.events = (await (await api('/api/events')).json()).events; } catch { /* leer */ } }
+  } else if (!state.records) state.records = demoRecords();
+  renderRecords();
+}
+function demoRecords() {
+  const now = Date.now(), D = 86400000;
+  const v = { gust: [87, 3], rainRate: [96.4, 3], rainDaily: [41.2, 3], tempMax: [35.8, 40], tempMin: [-17.3, 190], pressMin: [978.4, 120], pressMax: [1041.2, 160], pressJump: [3.1, 3], tempDrop: [11.4, 3], strikes10: [212, 3], ratePerMin: [21.2, 3], nearest: [1, 11], score: [91, 3] };
+  return { since: now - 220 * D, values: Object.fromEntries(Object.entries(v).map(([k, [val, d]]) => [k, { v: val, t: now - d * D - 5 * 3600000 }])) };
+}
+function renderRecords() {
+  const ev = state.events || [];
+  const rows = eventRecords(ev);
+  $('rec-ev-info').textContent = `${ev.length} Gewitter`;
+  $('rec-events').innerHTML = '<thead><tr><th>Rekord</th><th>Wert</th><th>Datum</th><th>Zweiter</th></tr></thead><tbody>' +
+    rows.map((r) => `<tr ${r.best ? `data-id="${esc(r.best.e.id)}"` : ''}><td class="lbl">${r.label}${r.measured ? ' <small style="color:var(--dim)">gemessen</small>' : ''}</td><td>${r.best ? fx(r.best.v, r.dec) + (r.unit ? ' ' + r.unit : '') : '–'}</td><td>${r.best ? dmy(r.best.e.start) : ''}</td><td class="sec">${r.second ? `${fx(r.second.v, r.dec)} · ${dmy(r.second.e.start)}` : ''}</td></tr>`).join('') + '</tbody>';
+  $('rec-events').querySelectorAll('tr[data-id]').forEach((tr) => tr.addEventListener('click', () => { setTab('archiv'); setTimeout(() => openEvent(tr.dataset.id), 50); }));
+  const rec = state.records || { values: {} };
+  $('rec-st-info').textContent = rec.since ? `seit ${dmy(rec.since)}` : 'noch keine Daten';
+  $('rec-station').innerHTML = '<thead><tr><th>Rekord</th><th>Wert</th><th>Datum</th><th>Uhrzeit</th></tr></thead><tbody>' +
+    STATION_RECORDS.map(([key, label, unit, , dec]) => { const r = rec.values?.[key]; return `<tr><td class="lbl">${label}</td><td>${r ? fx(r.v, dec) + (unit ? ' ' + unit : '') : '–'}</td><td>${r ? dmy(r.t) : ''}</td><td class="sec">${r ? hm(r.t) : ''}</td></tr>`; }).join('') + '</tbody>';
 }
 
 // ------------------------------------------------------------ Diagramme (Canvas)
@@ -255,7 +563,7 @@ function drawStack(c, rows, t0, t1, rowH = 46) {
 const distColor = (p) => (p.v <= 10 ? '#ff5252' : p.v <= 20 ? '#ffa726' : '#e8d33a');
 
 function drawMeteogram() {
-  const s = state.status; if (!s || state.tab !== 'lage') return;
+  const s = state.status; if (!s || state.tab !== 'live' || !$('more').open) return;
   const t1 = s.updated, t0 = t1 - 90 * MIN;
   const sm = state.samples.filter((x) => x.t >= t0);
   const ev = s.lightning.events || [];
@@ -269,68 +577,6 @@ function drawMeteogram() {
     { label: 'T °C', unit: '', kind: 'line', pts: sm.map((x) => ({ t: x.t, v: x.tempC })), color: '#ef9a6a', dec: 1, minSpan: 2 },
     { label: 'R mm/h', unit: '', kind: 'bars', pts: sm.map((x) => ({ t: x.t, v: x.rainRateMmH })), color: '#4f8fe0', min: 0 },
   ], t0, t1, 40);
-}
-
-// ============================================================ RADAR
-let map, overlay, ringLayer, cellLayer, stationLayer, stationCtl, frameIdx = 0, playing = null;
-const frameCache = new Map();
-
-function kmToLatLng(h, dx, dy) { return [h.lat + dy / 111.32, h.lon + dx / (111.32 * Math.cos((h.lat * Math.PI) / 180))]; }
-
-function initMap(h) {
-  map = L.map('map', { zoomControl: true, attributionControl: true }).setView([h.lat, h.lon], 8);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 12, className: 'basemap-dark', attribution: '© OpenStreetMap · DWD' }).addTo(map);
-  ringLayer = L.layerGroup().addTo(map); cellLayer = L.layerGroup().addTo(map); stationLayer = L.layerGroup().addTo(map);
-  stationCtl = L.control({ position: 'topright' });
-  stationCtl.onAdd = () => { const d = L.DomUtil.create('div', 'stbox'); d.id = 'stbox'; return d; };
-  stationCtl.addTo(map);
-  for (const [id, lyr] of [['lyr-rings', ringLayer], ['lyr-cells', cellLayer], ['lyr-station', stationLayer]])
-    $(id).addEventListener('change', (e) => (e.target.checked ? lyr.addTo(map) : map.removeLayer(lyr)));
-  $('lyr-light').addEventListener('change', updateOverlays);
-  $('lyr-station').addEventListener('change', (e) => { $('stbox').style.display = e.target.checked ? '' : 'none'; });
-}
-
-function arrowIcon(deg, color, len = 34) {
-  // Pfeil zeigt, wohin der Wind weht
-  return L.divIcon({ className: '', iconSize: [len * 2, len * 2], iconAnchor: [len, len],
-    html: `<svg width="${len * 2}" height="${len * 2}" viewBox="-${len} -${len} ${len * 2} ${len * 2}"><g transform="rotate(${deg})"><line x1="0" y1="${len * 0.15}" x2="0" y2="-${len * 0.85}" stroke="${color}" stroke-width="2.5"/><path d="M0 -${len} L-5 -${len * 0.7} L5 -${len * 0.7} Z" fill="${color}"/></g></svg>` });
-}
-
-function updateOverlays() {
-  const s = state.status; if (!s?.home || !map) return;
-  const h = s.home; ringLayer.clearLayers(); cellLayer.clearLayers(); stationLayer.clearLayers();
-  for (const km of [10, 20, 40, 80]) {
-    L.circle([h.lat, h.lon], { radius: km * 1000, color: '#5d6e90', weight: 1, opacity: 0.7, fill: false, dashArray: '2 5' }).addTo(ringLayer);
-    L.marker(kmToLatLng(h, 0, km), { icon: L.divIcon({ className: 'ring-lbl', html: `${km}`, iconSize: [20, 10], iconAnchor: [-2, 10] }) }).addTo(ringLayer);
-  }
-  // Stationsdaten: Zuhause, Wind, Blitzring
-  const L0 = s.lightning, st = s.station, d = L0.nearest10Km ?? L0.nearestKm;
-  L.marker([h.lat, h.lon], { icon: L.divIcon({ className: '', html: '<div class="home-dot"></div>', iconSize: [10, 10] }) }).addTo(stationLayer);
-  if (st.windDir != null && (st.gustKmh ?? 0) > 0) L.marker([h.lat, h.lon], { icon: arrowIcon((st.windDir + 180) % 360, '#56c2e6'), interactive: false }).addTo(stationLayer);
-  if (L0.active && d != null && $('lyr-light').checked) {
-    L.circle([h.lat, h.lon], { radius: d * 1000, color: '#e8d33a', weight: 2.5, fill: false, className: 'pulse' }).bindTooltip(`Blitzentfernung ${d} km (Station)`).addTo(stationLayer);
-  }
-  $('stbox') && ($('stbox').innerHTML = `<b>STATION ${hm(s.updated)}</b><br>T ${fx(st.tempC)} °C · p ${fx(st.pressHpa)}<br>Böe ${fx(st.gustKmh)} km/h ${st.windDirName}<br>Regen ${fx(st.rainRate)} mm/h<br>⚡ ${L0.active ? `${d} km · ${fx(L0.ratePerMin)}/min` : 'keine'}`);
-  // Zellen und Zugbahn
-  const r = s.radar; const cells = r?.cells || [];
-  for (const c of cells) {
-    const rad = (c.bearing * Math.PI) / 180, pos = kmToLatLng(h, c.distKm * Math.sin(rad), c.distKm * Math.cos(rad));
-    const isStorm = r.stormCell && c.distKm === r.stormCell.distKm && c.bearing === r.stormCell.bearing;
-    L.circleMarker(pos, { radius: 3, color: isStorm ? '#e8b33a' : '#ccc', weight: 1, fillOpacity: 1 }).addTo(cellLayer);
-    if (isStorm) L.marker(pos, { icon: L.divIcon({ className: '', html: `<div class="cell-tag">◆ ${c.maxMmH} mm/h</div>`, iconSize: [80, 16], iconAnchor: [-6, 8] }) }).addTo(cellLayer);
-  }
-  const m = r?.motion || (s.env?.kinematics?.bunkersRM) || (s.env?.stormMotion);
-  if (r?.stormCell && m) {
-    const c = r.stormCell, rad = (c.bearing * Math.PI) / 180, p0 = [c.distKm * Math.sin(rad), c.distKm * Math.cos(rad)];
-    const r2 = (m.dirToDeg * Math.PI) / 180, pts = [];
-    for (const min of [0, 15, 30, 45, 60]) pts.push(kmToLatLng(h, p0[0] + (m.speedKmh * min / 60) * Math.sin(r2), p0[1] + (m.speedKmh * min / 60) * Math.cos(r2)));
-    L.polyline(pts, { color: '#e8b33a', weight: 2, dashArray: '6 4' }).addTo(cellLayer);
-    pts.slice(1).forEach((p, i) => L.circleMarker(p, { radius: 2.5, color: '#e8b33a', fillOpacity: 1 }).bindTooltip(`+${(i + 1) * 15} min`).addTo(cellLayer));
-  }
-  // Tabelle
-  $('cells').innerHTML = `<thead><tr><th>#</th><th>Dist km</th><th>Rand km</th><th>Peilung</th><th>Kern mm/h</th><th>Fläche km²</th></tr></thead><tbody>` +
-    (cells.length ? cells.map((c, i) => { const st2 = r.stormCell && c.distKm === r.stormCell.distKm && c.bearing === r.stormCell.bearing; return `<tr class="${st2 ? 'hl' : ''}"><td>${st2 ? '◆' : i + 1}</td><td>${c.distKm}</td><td>${c.edgeKm}</td><td>${c.bearing}° ${compassDe(c.bearing)}</td><td>${c.maxMmH}</td><td>${c.areaKm2}</td></tr>`; }).join('') : '<tr><td colspan="6">keine Kerne im Umkreis</td></tr>') + '</tbody>' +
-    (r?.motion ? `<tfoot><tr><td colspan="6" style="text-align:left;color:var(--muted)">Zug ${r.motion.speedKmh} km/h → ${compassDe(r.motion.dirToDeg)} · Annäherung ${r.motion.closingKmh} km/h${r.motion.etaMin != null ? ` · Ankunft ~${r.motion.etaMin} min` : ''}</td></tr></tfoot>` : '');
 }
 
 // Raster in ein Lat/Lon-Bild umprojizieren (berücksichtigt Drehung des RADOLAN-Gitters)
@@ -358,45 +604,6 @@ function frameImage(grid, frame, box) {
   g.putImageData(img, 0, 0); return cv.toDataURL();
 }
 
-function showFrame(i) {
-  const grid = state.grid, s = state.status; if (!grid?.frames[i] || !map) return;
-  frameIdx = i; $('slider').value = String(i);
-  const f = grid.frames[i], h = s.home; let sw, ne, box = null;
-  if (grid.corners) {
-    const c = Object.values(grid.corners);
-    box = { w: Math.min(...c.map((p) => p[0])), e: Math.max(...c.map((p) => p[0])), s: Math.min(...c.map((p) => p[1])), n: Math.max(...c.map((p) => p[1])) };
-    sw = [box.s, box.w]; ne = [box.n, box.e];
-  } else {
-    const k = grid.kmPerPx || 1;
-    sw = kmToLatLng(h, (-grid.home.x - 0.5) * k, (-(grid.h - 1 - grid.home.y) - 0.5) * k);
-    ne = kmToLatLng(h, (grid.w - 1 - grid.home.x + 0.5) * k, (grid.home.y + 0.5) * k);
-  }
-  let url = frameCache.get(f); if (!url) { url = frameImage(grid, f, box); frameCache.set(f, url); }
-  if (!overlay) overlay = L.imageOverlay(url, [sw, ne], { opacity: 0.88 }).addTo(map);
-  else { overlay.setUrl(url); overlay.setBounds(L.latLngBounds(sw, ne)); }
-  const fc = f.t > s.updated + 2.5 * MIN, lbl = $('frame-label');
-  lbl.textContent = `${hm(f.t)} ${fc ? `PROGNOSE +${Math.round((f.t - s.updated) / MIN)}′` : 'MESSUNG'}`;
-  lbl.classList.toggle('fc', fc);
-}
-
-function drawRadar() {
-  const s = state.status, grid = state.grid; if (!s?.home || !grid || state.tab !== 'radar') return;
-  if (!map) initMap(s.home);
-  setTimeout(() => map.invalidateSize(), 30);
-  frameCache.clear(); updateOverlays();
-  $('slider').max = String(grid.frames.length - 1);
-  let last = 0; grid.frames.forEach((f, i) => { if (f.t <= s.updated + 2.5 * MIN) last = i; });
-  showFrame(last);
-  $('legend').innerHTML = RADAR_SCALE.map(([t, c]) => `<span><i style="background:rgba(${c[0]},${c[1]},${c[2]},${c[3] / 255})"></i>${String(t).replace('.', ',')}</span>`).join('') + '<span style="width:auto;margin-left:4px">mm/h</span>';
-}
-$('slider').addEventListener('input', (e) => { stopPlay(); showFrame(+e.target.value); });
-function stopPlay() { if (playing) { clearInterval(playing); playing = null; $('btn-play').textContent = '▶'; } }
-$('btn-play').addEventListener('click', () => {
-  if (playing) return stopPlay();
-  $('btn-play').textContent = '❚❚';
-  playing = setInterval(() => showFrame((frameIdx + 1) % (state.grid?.frames.length || 1)), 400);
-});
-
 // ============================================================ PROFIL
 function uvAt(levels, z) {
   const P = levels.map((l) => ({ z: l.z, ...windVector(l.spd, l.dir) }));
@@ -407,7 +614,7 @@ function uvAt(levels, z) {
 
 function renderProfile() {
   const e = state.status?.env, pr = e?.profiles?.[0], k = e?.kinematics;
-  if (!pr) { $('hodo').innerHTML = '<p class="fn">Keine Profildaten (Open-Meteo nicht erreichbar).</p>'; $('kin').innerHTML = ''; $('levels').innerHTML = ''; return; }
+  if (!pr) { $('hodo').innerHTML = '<p class="fn">Keine Profildaten (Open-Meteo nicht erreichbar).</p>'; $('levels').innerHTML = ''; return; }
   $('hodo-time').textContent = `${pr.time.replace('T', ' ')} · Ortszeit`;
   // ---- Hodograph (SVG)
   const S = 160, R = 140, maxV = 40, sc = R / maxV;
@@ -428,17 +635,6 @@ function renderProfile() {
   if (k?.bunkersRM) { const [x, y] = P(k.bunkersRM.u, k.bunkersRM.v); const w0 = uvAt(pr.levels, 10); const [x0, y0] = P(w0.u, w0.v); svg += `<line x1="${x}" y1="${y}" x2="${x0}" y2="${y0}" stroke="#e8b33a" stroke-dasharray="2 3" stroke-width="1"/>`; }
   svg += `<g font-size="9">${bands.map(([a, b, c], i) => `<rect x="6" y="${2 * S - 14 - i * 11}" width="8" height="3" fill="${c}"/><text x="18" y="${2 * S - 11 - i * 11}" fill="#7c8797">${a}–${b} km</text>`).join('')}</g>`;
   $('hodo').innerHTML = svg + '</svg>';
-
-  // ---- Kennwerte
-  const C = (key, val, unit, sub = '') => `<div class="cell"><div class="k">${key}</div><div class="v">${val}<small>${unit}</small></div><div class="s">${sub || '&nbsp;'}</div></div>`;
-  $('kin').innerHTML = [
-    C('Scherung 0–1 km', fx(k?.shear01), 'm/s', 'bodennah'), C('Scherung 0–3 km', fx(k?.shear03), 'm/s', ''),
-    C('Scherung 0–6 km', fx(k?.shear06), 'm/s', '≥ 20: Superzellen'), C('SRH 0–1 km', fi(k?.srh01), 'm²/s²', '≥ 100: bodennahe Rotation'),
-    C('SRH 0–3 km', fi(k?.srh03), 'm²/s²', '≥ 150: rotierende Zellen'), C('Bunkers RM', k?.bunkersRM ? `${k.bunkersRM.speedKmh}` : '–', 'km/h', k?.bunkersRM ? `→ ${k.bunkersRM.toName} ${k.bunkersRM.dirToDeg}°` : ''),
-    C('Mittelwind 0–6', k?.meanWind ? `${k.meanWind.speedKmh}` : '–', 'km/h', k?.meanWind ? `→ ${k.meanWind.toName}` : ''), C('CAPE max 12h', fi(e.capeMax12), 'J/kg', `LI ${fx(e.liMin12)} · CIN ${fi(e.cin)}`),
-    C('Gradient 700–500', fx(e.lapseRate), 'K/km', '≥ 7: steil'), C('Nullgradgrenze', fi(e.freezingLevel), 'm', 'über NN'),
-    C('Einordnung', esc(k?.rating || '–'), '', e.organisation), C('Gewitter-W.', fi(e.probability), '%', e.potentialLabel),
-  ].join('');
 
   // ---- Profiltabelle
   $('levels').innerHTML = `<thead><tr><th>Niveau</th><th>Höhe ü. G.</th><th>Richtung</th><th>km/h</th><th>kn</th><th>T °C</th></tr></thead><tbody>` +

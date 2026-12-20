@@ -1,3 +1,4 @@
+import { rotationEstimate, chaserParams } from './storm.js';
 // Stormtrace – Kernanalyse: Stationsdaten (Blitzsensor, Wind, Druck, Regen) + Umgebung + Radar + DWD-Warnungen
 // -> Warnstufe 0–5, Intensitätsindex 0–100, Ankunftszeit, Hagel-/Böenabschätzung.
 
@@ -179,12 +180,21 @@ export function analyze({ samples = [], env = null, radar = null, alerts = [], n
     (env ? Math.min(10, env.capeMax12 / 250) : 0) +
     (L.jump ? 10 : 0)));
 
+  // Rotationsabschätzung je Radarzelle + Stormchaser-Kennwerte
+  if (radar?.cells) {
+    for (const c of radar.cells) c.rotation = rotationEstimate(c, env, { jump: L.jump });
+    const sc = radar.cells.find((c) => c.storm);
+    if (radar.stormCell && sc) radar.stormCell.rotation = sc.rotation;
+    if (sc?.rotation?.level >= 2 && L.active) reasons.push(`Rotationsverdacht (${sc.rotation.label}) an der Gewitterzelle`);
+  }
+  const chaser = chaserParams(env, S);
+
   const meta = LEVELS[level];
   const headline = buildHeadline(level, L, eta, S);
   return {
     updated: now, level, levelName: meta.name, color: meta.color, emoji: meta.emoji, score,
     headline, reasons: [...new Set(reasons)],
-    lightning: L, station: S, hail, gust, eta, env, radar,
+    lightning: L, station: S, hail, gust, eta, env, radar, chaser,
     alerts: active.map((a) => ({ id: a.id, event: a.event, headline: a.headline, severity: a.severity, onset: a.onset, expires: a.expires, description: a.description })),
   };
 }

@@ -33,11 +33,13 @@ schickt Warnungen mit passender Priorität aufs Handy und auf den Mac.
 
 ## Ansichten der App
 
+> Die Rotationsanzeige ist eine Abschätzung (Helizität, Scherung, CAPE, Rechtsabweichung der Zelle, Kernintensität). Echte Mesozyklonen-Erkennung braucht Doppler-Radialwind; der ist über die kostenlose Bright-Sky-Schnittstelle nicht verfügbar.
+
 | Reiter | Inhalt |
 |---|---|
-| **Lage** | Warnstufe, Index, Ankunftszeit, Messwerte-Raster (Blitz, Zugbahn, Wind, Niederschlag, Hagel, Station, Umgebung), Meteogramm der Station, Bewertung, gesendete Meldungen, DWD-Warnungen |
-| **Radar** | DWD-Radar mit Nowcast, Entfernungsringe, Blitzring der Station, Windpfeil, Stationswerte, Gewitterkerne mit Zugbahn (+15/30/45/60 min) |
-| **Profil** | Hodograph, Scherung 0–1/0–3/0–6 km, Helizität (SRH), Bunkers-Zugbahn, Zeit-Höhen-Schnitt der Windfahnen 10 m bis 250 hPa, Vertikalprofil |
+| **Live** | Von oben nach unten: **Sonar-Radar** (Wohnort in der Mitte, 25/50/100 km, Peilung, umlaufender Sweep, DWD-Radar mit Nowcast +2 h, Blitzring der Station, Zugbahnen aller Zellen mit Vergangenheit und +15/30/45/60 min, Unsicherheitskegel, Rotationsanzeige) · **Höhenwinde** geschichtet mit Windfahnen, Richtung, kn/km/h, Temperatur (jetzt/+3/+6/+9 h) · **Aktuell** (6 Stationswerte) · **Ankunft in … min** mit erwarteten Böen, Hagel, Regen, Blitzrate, Rotation · **Stormchaser-Parameter** (CAPE, LI, CIN, Lapse Rate, Bulk Shear, SRH, SCP, STP, SHIP, LCL …) · ausklappbar: Meteogramm, Bewertung, Meldungen, Zelltabelle |
+| **Profil** | Zeit-Höhen-Schnitt, Hodograph, Scherung 0–1/0–3/0–6 km, Helizität (SRH), Bunkers-Zugbahn, Zeit-Höhen-Schnitt der Windfahnen 10 m bis 250 hPa, Vertikalprofil |
+| **Rekorde** | Gewitter-Rekorde aus dem Archiv (meiste Blitze, höchste Rate, Böe, Regenintensität, Regensumme, Hagel, Dauer, nächster Einschlag …) und laufende Stations-Rekorde (alle Messwerte, auch außerhalb von Gewittern) |
 | **Archiv** | Automatisch aufgezeichnete Gewitter (ab Stufe 3) mit Kennwerten, Verlauf, Radar-Clip; gemessene Hagelgröße, Schäden und Notizen lassen sich nachtragen; Export als JSON/PNG |
 
 ## So rechnet Stormtrace
