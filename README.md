@@ -101,11 +101,11 @@ Siehe [docs/ECOWITT-ZUGANG.md](docs/ECOWITT-ZUGANG.md). Danach hast du drei Wert
 
 **Variante A – nur mit dem Handy:**
 1. Am Handy im Browser ein kostenloses Konto auf **dash.cloudflare.com** anlegen.
-2. *Workers & Pages* → *Erstellen* → *Mit Git verbinden* → dieses GitHub-Repository wählen, Stammverzeichnis `worker`.
+2. *Speicher & Datenbanken* → *D1* → Datenbank `stormtrace` anlegen. Ihre **Datenbank-ID** in `worker/wrangler.toml`
+   bei `database_id` eintragen. Das geht auf github.com im Browser über das Stift-Symbol. Die ID ist kein Geheimnis.
+3. *Workers & Pages* → *Erstellen* → *Mit Git verbinden* → dieses GitHub-Repository wählen, Stammverzeichnis `worker`.
    Cloudflare baut und veröffentlicht den Worker dann bei jeder Änderung automatisch.
-3. *Speicher & Datenbanken* → *D1* → Datenbank `stormtrace` anlegen und unter Worker → *Bindungen* als `DB` verbinden.
-   (Alternativ die D1-ID in `wrangler.toml` eintragen.)
-4. Worker → *Einstellungen* → *Variablen und Geheimnisse*: die Secrets unten als **Geheimnis** (Typ „Secret“) eintragen.
+4. Worker → *Einstellungen* → *Variablen und Geheimnisse*: die Secrets unten jeweils mit dem Typ **Secret** eintragen.
 
 **Variante B – am Mac im Terminal:** Dafür brauchst du Node.js.
 ```bash
