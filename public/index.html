@@ -16,7 +16,7 @@
 </head>
 <body>
   <header class="top">
-    <div class="brand"><span class="bolt">⚡</span> Stormtrace</div>
+    <div class="brand"><img src="icon.svg" alt="" class="logo"> Stormtrace</div>
     <div class="meta"><span id="place">–</span> · <span id="updated">–</span></div>
     <button id="btn-settings" class="icon-btn" aria-label="Einstellungen">⚙︎</button>
   </header>
@@ -94,6 +94,23 @@
   <dialog id="settings">
     <form method="dialog" class="settings">
       <h2>Einstellungen</h2>
+      <fieldset class="loc">
+        <legend>📍 Standort</legend>
+        <div class="row gap">
+          <button type="button" id="s-gps">Aktuellen Standort verwenden</button>
+        </div>
+        <div class="row gap">
+          <input id="s-search" placeholder="Ort suchen, z. B. Unterleichtersbach">
+          <button type="button" id="s-search-btn">Suchen</button>
+        </div>
+        <div id="s-results" class="results"></div>
+        <label>Name<input id="s-name" placeholder="Zuhause"></label>
+        <div class="row gap">
+          <label class="half">Breite<input id="s-lat" inputmode="decimal" placeholder="50.26709"></label>
+          <label class="half">Länge<input id="s-lon" inputmode="decimal" placeholder="9.81063"></label>
+        </div>
+        <p class="sub">Tipp: Für die genaue Position zu Hause auf „Aktuellen Standort verwenden“ tippen. Gespeichert wird nur auf deinem Stormtrace-Server, nicht im Code.</p>
+      </fieldset>
       <label>Server-Adresse (Worker)<input id="s-base" placeholder="leer = diese Seite"></label>
       <label>Zugangs-Token<input id="s-token" type="password" autocomplete="off"></label>
       <label class="row"><input id="s-demo" type="checkbox"> Demo-Modus</label>

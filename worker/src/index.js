@@ -25,13 +25,23 @@ async function dbPut(env, k, v) {
   await env.DB.prepare('INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)').bind(k, JSON.stringify(v)).run();
 }
 
+// Standort: 1) in der App eingestellt (D1), 2) Secrets/Variablen, 3) Koordinaten aus dem Ecowitt-Gerät
 async function home(env) {
+  const cfg = await dbGet(env, 'home_config', null);
+  if (cfg) return cfg;
   if (env.HOME_LAT && env.HOME_LON) return { lat: +env.HOME_LAT, lon: +env.HOME_LON, name: env.HOME_NAME || 'Zuhause' };
   const cached = await dbGet(env, 'home', null);
   if (cached) return cached;
   const info = await fetchDeviceInfo(env).catch(() => null);
   if (info) { await dbPut(env, 'home', info); return info; }
-  throw new Error('Standort unbekannt: HOME_LAT/HOME_LON setzen');
+  throw new Error('Standort unbekannt: bitte in der App unter Einstellungen → Standort festlegen');
+}
+
+function validateHome(b) {
+  const lat = Number(b?.lat), lon = Number(b?.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  const name = String(b?.name || 'Zuhause').slice(0, 60);
+  return { lat: Math.round(lat * 1e5) / 1e5, lon: Math.round(lon * 1e5) / 1e5, name };
 }
 
 // ---------- Externe kostenlose Dienste ----------
@@ -144,8 +154,27 @@ export default {
       await dbInit(env);
       if (p === '/api/status') {
         let s = await dbGet(env, 'status', null);
-        if (!s || Date.now() - s.updated > 5 * MIN || url.searchParams.has('refresh')) s = await pipeline(env);
+        try {
+          if (!s || Date.now() - s.updated > 5 * MIN || url.searchParams.has('refresh')) s = await pipeline(env);
+        } catch (e) {
+          if (!s) return json({ error: String(e.message || e) }, 409);
+        }
         return json(s);
+      }
+      if (p === '/api/config') {
+        if (req.method === 'POST') {
+          // Ändern nur mit gesetztem App-Passwort, sonst könnte jeder deinen Standort verstellen
+          if (!env.APP_TOKEN) return json({ error: 'Zum Speichern muss zuerst ein APP_TOKEN (App-Passwort) gesetzt sein.' }, 403);
+          const h = validateHome(await req.json().catch(() => null));
+          if (!h) return json({ error: 'Ungültige Koordinaten' }, 400);
+          await dbPut(env, 'home_config', h);
+          // standortabhängige Zwischenspeicher verwerfen
+          await env.DB.prepare("DELETE FROM kv WHERE k IN ('env','radar','alerts','status')").run();
+          return json({ ok: true, home: h, status: await pipeline(env, { fetchStation: false }) });
+        }
+        const cfg = await dbGet(env, 'home_config', null);
+        const h = await home(env).catch(() => null);
+        return json({ home: h, source: cfg ? 'app' : env.HOME_LAT ? 'secret' : h ? 'ecowitt' : null, canEdit: !!env.APP_TOKEN });
       }
       if (p === '/api/history') return json({ samples: await dbGet(env, 'samples', []), log: await dbGet(env, 'log', []) });
       if (p === '/api/radar') {

@@ -11,11 +11,11 @@ crons = ["*/2 * * * *"]
 directory = "../public"
 binding = "ASSETS"
 
-# Speicher: einmalig anlegen mit  npx wrangler d1 create stormtrace  und die ID hier eintragen
+# Speicher: D1-Datenbank (bereits angelegt)
 [[d1_databases]]
 binding = "DB"
 database_name = "stormtrace"
-database_id = "HIER-DIE-D1-ID-EINTRAGEN"
+database_id = "d7f7ad33-0924-4773-b93d-12d9b87377fb"
 
 [vars]
 # Standort Zuhause: NICHT hier eintragen, falls das Repository öffentlich ist!

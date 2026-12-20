@@ -1,7 +1,39 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <defs><radialGradient id="g" cx="50%" cy="35%" r="70%"><stop offset="0" stop-color="#2b3a75"/><stop offset="1" stop-color="#0b1020"/></radialGradient></defs>
-  <rect width="512" height="512" rx="112" fill="url(#g)"/>
-  <circle cx="256" cy="256" r="170" fill="none" stroke="#5c6b99" stroke-width="10" stroke-dasharray="18 22" opacity=".7"/>
-  <circle cx="256" cy="256" r="100" fill="none" stroke="#5c6b99" stroke-width="10" stroke-dasharray="18 22" opacity=".7"/>
-  <path d="M290 70 L170 290 H250 L215 445 L350 210 H268 Z" fill="#ffd23f" stroke="#fff3b0" stroke-width="8" stroke-linejoin="round"/>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1c2a5e"/><stop offset=".55" stop-color="#0f1733"/><stop offset="1" stop-color="#070b18"/>
+    </linearGradient>
+    <linearGradient id="cloud" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#eef2ff"/><stop offset="1" stop-color="#9aa8d6"/>
+    </linearGradient>
+    <linearGradient id="bolt" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff27a"/><stop offset=".5" stop-color="#ffd23f"/><stop offset="1" stop-color="#ff9f1c"/>
+    </linearGradient>
+    <radialGradient id="glow" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#ffd23f" stop-opacity=".55"/><stop offset="1" stop-color="#ffd23f" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="r"><rect width="512" height="512" rx="114"/></clipPath>
+  </defs>
+  <g clip-path="url(#r)">
+    <rect width="512" height="512" fill="url(#bg)"/>
+    <!-- Radarringe um das Zuhause (unten links) -->
+    <g fill="none" stroke="#4f6bd8" stroke-linecap="round">
+      <circle cx="118" cy="400" r="120" stroke-width="10" opacity=".55"/>
+      <circle cx="118" cy="400" r="215" stroke-width="10" opacity=".35"/>
+      <circle cx="118" cy="400" r="310" stroke-width="10" opacity=".2"/>
+    </g>
+    <!-- Radar-Sweep -->
+    <path d="M118 400 L118 90 A310 310 0 0 1 380 235 Z" fill="#4f6bd8" opacity=".12"/>
+    <!-- Glühen hinter dem Blitz -->
+    <circle cx="300" cy="300" r="170" fill="url(#glow)"/>
+    <!-- Gewitterwolke -->
+    <path d="M150 250 C112 250 92 222 96 193 C100 160 130 142 160 148 C170 106 210 82 252 88 C292 94 318 120 326 152 C340 142 360 138 380 142 C420 150 440 186 432 218 C426 240 406 252 382 252 Z"
+          fill="url(#cloud)"/>
+    <!-- Blitz -->
+    <path d="M300 196 L222 330 L280 330 L246 448 L370 286 L306 286 L346 196 Z"
+          fill="url(#bolt)" stroke="#fff6c2" stroke-width="7" stroke-linejoin="round"/>
+    <!-- Zuhause-Punkt -->
+    <circle cx="118" cy="400" r="20" fill="#ffffff"/>
+    <circle cx="118" cy="400" r="20" fill="none" stroke="#2f7bff" stroke-width="9"/>
+  </g>
 </svg>

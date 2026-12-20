@@ -15,7 +15,7 @@ const dash = (v, unit = '') => (v == null ? '–' : `${String(typeof v === 'numb
 
 async function api(path) {
   const res = await fetch(`${cfg.base}${path}`, { headers: cfg.token ? { 'x-stormtrace-token': cfg.token } : {} });
-  if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+  if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.error || `${path}: HTTP ${res.status}`); }
   return res;
 }
 
@@ -44,7 +44,8 @@ function loadDemo() {
   const pre = analyze({ samples, env, now });
   const radar = analyzeRadar(grid, now, { strikeDistKm: pre.lightning.nearest10Km });
   const status = analyze({ samples, env, radar, now, alerts: [{ id: 'demo', event: 'SCHWERES GEWITTER', headline: 'Amtliche UNWETTERWARNUNG vor SCHWEREM GEWITTER (Beispiel)', severity: 'severe', description: 'Beispieltext: Es treten schwere Gewitter mit Sturmböen um 85 km/h, Starkregen um 30 l/m² und Hagel um 3 cm auf.' }] });
-  status.home = { lat: 50.11, lon: 8.68, name: 'Demo-Standort' };
+  const lh = JSON.parse(localStorage.getItem('st.home') || 'null');
+  status.home = lh ? { ...lh, name: `${lh.name} (Demo)` } : { lat: 50.11, lon: 8.68, name: 'Demo-Standort' };
   state = { status, grid, demo: true };
   $('demo-banner').hidden = false;
   render(); drawRadar();
@@ -275,12 +276,58 @@ $('btn-play').addEventListener('click', () => {
 // ---------------- Einstellungen ----------------
 $('btn-settings').addEventListener('click', () => {
   $('s-base').value = cfg.base; $('s-token').value = cfg.token; $('s-demo').checked = cfg.demo; $('s-msg').textContent = '';
+  $('s-results').innerHTML = '';
+  const h = state.status?.home || JSON.parse(localStorage.getItem('st.home') || 'null');
+  $('s-name').value = h?.name?.replace(/ \(Demo\)$/, '').replace(/^Demo-Standort$/, '') || '';
+  $('s-lat').value = h && !/^Demo-Standort$/.test(h.name) ? h.lat : ''; $('s-lon').value = h && !/^Demo-Standort$/.test(h.name) ? h.lon : '';
   $('settings').showModal();
 });
-$('s-save').addEventListener('click', () => {
+
+const setLoc = (lat, lon, name) => {
+  $('s-lat').value = (Math.round(lat * 1e5) / 1e5).toString(); $('s-lon').value = (Math.round(lon * 1e5) / 1e5).toString();
+  if (name && !$('s-name').value) $('s-name').value = name;
+};
+$('s-gps').addEventListener('click', () => {
+  if (!navigator.geolocation) { $('s-msg').textContent = 'Standortabfrage wird nicht unterstützt.'; return; }
+  $('s-msg').textContent = 'Standort wird ermittelt …';
+  navigator.geolocation.getCurrentPosition(
+    (p) => { setLoc(p.coords.latitude, p.coords.longitude, 'Zuhause'); $('s-msg').textContent = `Genauigkeit ca. ${Math.round(p.coords.accuracy)} m`; },
+    (e) => { $('s-msg').textContent = 'Standort nicht verfügbar: ' + e.message; },
+    { enableHighAccuracy: true, timeout: 15000 });
+});
+$('s-search-btn').addEventListener('click', async () => {
+  const q = $('s-search').value.trim(); if (!q) return;
+  // Ortssuche über Open-Meteo (kostenlos, nur Ortsname – keine Straßenadresse nötig)
+  try {
+    const r = await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=5&language=de`)).json();
+    const list = r.results || [];
+    $('s-results').innerHTML = list.length ? '' : '<span class="sub">Nichts gefunden</span>';
+    for (const o of list) {
+      const b = document.createElement('button'); b.type = 'button';
+      b.textContent = [o.name, o.admin3 || o.admin2, o.admin1, o.country_code].filter(Boolean).join(', ');
+      b.addEventListener('click', () => { setLoc(o.latitude, o.longitude, o.name); $('s-results').innerHTML = ''; });
+      $('s-results').appendChild(b);
+    }
+  } catch (e) { $('s-msg').textContent = 'Suche fehlgeschlagen: ' + e.message; }
+});
+
+$('s-save').addEventListener('click', async () => {
   localStorage.setItem('st.base', $('s-base').value.trim());
   localStorage.setItem('st.token', $('s-token').value.trim());
   localStorage.setItem('st.demo', $('s-demo').checked ? '1' : '0');
+  const lat = parseFloat($('s-lat').value.replace(',', '.')), lon = parseFloat($('s-lon').value.replace(',', '.'));
+  const home = Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon, name: $('s-name').value.trim() || 'Zuhause' } : null;
+  const old = state.status?.home;
+  const changed = home && (!old || Math.abs(old.lat - lat) > 1e-5 || Math.abs(old.lon - lon) > 1e-5 || old.name !== home.name);
+  if (home) localStorage.setItem('st.home', JSON.stringify(home));
+  if (changed && !state.demo && !cfg.demo) {
+    try {
+      const res = await fetch(`${cfg.base}/api/config`, { method: 'POST', headers: { 'content-type': 'application/json', ...(cfg.token ? { 'x-stormtrace-token': cfg.token } : {}) }, body: JSON.stringify(home) });
+      const j = await res.json();
+      if (!res.ok) showError('Standort nicht gespeichert: ' + (j.error || res.status));
+    } catch (e) { showError('Standort nicht gespeichert: ' + e.message); }
+  }
+  if (map && home) { map.remove(); map = null; overlay = null; }
   state.grid = null; load(true);
 });
 $('s-test').addEventListener('click', async () => {

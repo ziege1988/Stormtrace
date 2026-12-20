@@ -101,8 +101,7 @@ Siehe [docs/ECOWITT-ZUGANG.md](docs/ECOWITT-ZUGANG.md). Danach hast du drei Wert
 
 **Variante A – nur mit dem Handy:**
 1. Am Handy im Browser ein kostenloses Konto auf **dash.cloudflare.com** anlegen.
-2. *Speicher & Datenbanken* → *D1* → Datenbank `stormtrace` anlegen. Ihre **Datenbank-ID** in `worker/wrangler.toml`
-   bei `database_id` eintragen. Das geht auf github.com im Browser über das Stift-Symbol. Die ID ist kein Geheimnis.
+2. Die D1-Datenbank `stormtrace` ist bereits angelegt und in `wrangler.toml` eingetragen.
 3. *Workers & Pages* → *Erstellen* → *Mit Git verbinden* → dieses GitHub-Repository wählen, Stammverzeichnis `worker`.
    Cloudflare baut und veröffentlicht den Worker dann bei jeder Änderung automatisch.
 4. Worker → *Einstellungen* → *Variablen und Geheimnisse*: die Secrets unten jeweils mit dem Typ **Secret** eintragen.
@@ -120,7 +119,7 @@ npx wrangler secret put NTFY_TOPIC       # dein Thema aus Schritt 2
 npx wrangler secret put APP_TOKEN        # beliebiges Passwort für App und Widgets
 npx wrangler deploy
 ```
-Den Standort setzt du als Secret: `npx wrangler secret put HOME_LAT` und `HOME_LON`. In einem öffentlichen Repository gehört er nicht in `wrangler.toml`. Ohne diese Angaben nimmt Stormtrace die Koordinaten aus deinem Ecowitt-Gerät.
+**Standort:** Am einfachsten in der App unter ⚙︎ → *Standort*: per GPS („Aktuellen Standort verwenden“) oder per Ortssuche. Er wird nur in deiner Cloudflare-Datenbank gespeichert, nicht im Code. Zum Speichern muss `APP_TOKEN` gesetzt sein. Alternativ kannst du die Secrets `HOME_LAT` und `HOME_LON` setzen oder die Koordinaten aus dem Ecowitt-Gerät übernehmen lassen.
 Nach dem Deploy erhältst du eine Adresse wie `https://stormtrace.<name>.workers.dev`. Trage sie als `APP_URL` ein
 und deploye noch einmal. Dann öffnet ein Tipp auf die Benachrichtigung direkt die App.
 
