@@ -46,3 +46,11 @@ test('DWD: gültige Unwetterwarnung hebt die Stufe', () => {
   assert.equal(s.level, 4);
   assert.match(decide(s, {}, NOW, { quietHours: '' }).messages.find((m) => m.kind === 'dwd').title, /^⚠️ DWD-Warnung: Schweres Gewitter/);
 });
+
+test('DWD: Filter nur Gewitter, Sturm, Hagel, Starkregen', async () => {
+  const { isStormAlert } = await import('../../public/shared/dwd.js');
+  const ok = ['GEWITTER', 'STARKES GEWITTER', 'STURMBÖEN', 'ORKANARTIGE BÖEN', 'UNWETTER VOR HEFTIGEM STARKREGEN', 'VORABINFORMATION UNWETTER VOR SCHWEREM GEWITTER', 'HAGEL'];
+  const no = ['FROST', 'GLÄTTE', 'NEBEL', 'STARKE HITZE', 'LEICHTER SCHNEEFALL', 'DAUERREGEN', 'UV-INDEX'];
+  for (const e of ok) assert.ok(isStormAlert({ event: e }), e);
+  for (const e of no) assert.ok(!isStormAlert({ event: e }), e);
+});

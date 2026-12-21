@@ -70,3 +70,7 @@ export function startText(a, now, tz = 'Europe/Berlin') {
   const on = onsetMs(a); if (on == null) return '';
   const w = dayWord(on, now, tz); return `${w === 'heute' ? '' : `${w} `}${parts(on, tz).hm}`;
 }
+
+// Nur Gewitter, Sturm/Böen/Orkan, Hagel und Starkregen (keine Frost-, Glätte-, Nebel-, Hitze- oder Schneewarnungen).
+export const STORM_EVENT = /GEWITTER|STURM|BÖEN|BOEEN|ORKAN|HAGEL|STARKREGEN|TORNADO/i;
+export const isStormAlert = (a) => STORM_EVENT.test(`${a.event || ''} ${a.headline || ''}`);

@@ -30,6 +30,8 @@ QUIET_HOURS = ""
 NTFY_SERVER = "https://ntfy.sh"
 # Adresse der App, wird als Klick-Ziel in Benachrichtigungen verwendet
 APP_URL = ""
+# DWD-Warnungen: "gewitter" = nur Gewitter, Sturm, Hagel, Starkregen · "alle" = auch Frost, Glätte, Nebel, Hitze …
+DWD_EVENTS = "gewitter"
 # Auf "false" setzen, falls der Worker das CPU-Limit des Gratis-Tarifs überschreitet
 RADAR_IN_WORKER = "true"
 # Gewitter ins Archiv aufnehmen ab dieser Spitzen-Warnstufe (3 = Gewitter in der Nähe)

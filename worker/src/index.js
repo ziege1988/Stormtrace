@@ -4,6 +4,7 @@
 // • /ingest/<INGEST_TOKEN> : optionaler Direkt-Upload der Ecowitt-Station (schneller als die Cloud-API)
 // • alles andere: die PWA aus /public
 
+import { isStormAlert } from '../../public/shared/dwd.js';
 import { analyze } from '../../public/shared/analysis.js';
 import { computeEnv, openMeteoUrl } from '../../public/shared/env.js';
 import { updateStationRecords, updateEventRecords } from '../../public/shared/records.js';
@@ -87,14 +88,15 @@ async function getEnvData(env, h, now) {
   return data;
 }
 async function getAlerts(env, h, now) {
+  const pick = (list) => (env.DWD_EVENTS === 'alle' ? list : list.filter(isStormAlert));
   const c = await dbGet(env, 'alerts', null);
-  if (c && now - c.t < 5 * MIN) return c.data;
+  if (c && now - c.t < 5 * MIN) return pick(c.data);
   const res = await fetch(`https://api.brightsky.dev/alerts?lat=${h.lat}&lon=${h.lon}`);
-  if (!res.ok) return c?.data ?? [];
+  if (!res.ok) return pick(c?.data ?? []);
   const j = await res.json();
   const data = (j.alerts || []).map((a) => ({ id: String(a.alert_id || a.id), event: a.event_de || a.event_en, headline: a.headline_de || a.headline_en, description: a.description_de || a.description_en, severity: a.severity, urgency: a.urgency, certainty: a.certainty, instruction: a.instruction_de || a.instruction_en, effective: a.effective, onset: a.onset, expires: a.expires }));
   await dbPut(env, 'alerts', { t: now, data });
-  return data;
+  return pick(data);
 }
 async function getRadarSummary(env, h, now, strikeDistKm) {
   if (env.RADAR_IN_WORKER === 'false') return null;
