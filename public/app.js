@@ -1,3 +1,4 @@
+import { eventName, timingText } from './shared/dwd.js';
 import { analyze, LEVELS } from './shared/analysis.js';
 import { compassDe, buildProfiles, kinematics, windVector } from './shared/env.js';
 import { analyzeRadar, decodeBrightSky, rateColor, RADAR_SCALE, RATE, findCells } from './shared/radar-core.js';
@@ -76,7 +77,7 @@ function loadDemo() {
   const env = { ...demoEnv(), ...demoProfiles(buildProfiles, kinematics, now) };
   const pre = analyze({ samples, env, now });
   const radar = analyzeRadar(grid, now, { strikeDistKm: pre.lightning.nearest10Km });
-  const status = analyze({ samples, env, radar, now, alerts: [{ id: 'demo', event: 'SCHWERES GEWITTER', headline: 'Amtliche UNWETTERWARNUNG vor SCHWEREM GEWITTER (Beispiel)', severity: 'severe', description: 'Beispiel: schwere Gewitter mit Sturmböen um 85 km/h, Starkregen um 30 l/m² und Hagel um 3 cm.' }] });
+  const status = analyze({ samples, env, radar, now, alerts: [{ id: 'demo', event: 'SCHWERES GEWITTER', headline: 'Amtliche UNWETTERWARNUNG vor SCHWEREM GEWITTER (Beispiel)', severity: 'severe', description: 'Beispiel: schwere Gewitter mit Sturmböen um 85 km/h, Starkregen um 30 l/m² und Hagel um 3 cm.', onset: new Date(now - 30 * 60000).toISOString(), expires: new Date(now + 3 * 3600000).toISOString() }, { id: 'demo2', event: 'VORABINFORMATION UNWETTER VOR SCHWEREM GEWITTER', headline: 'Vorabinformation (Beispiel)', severity: 'severe', urgency: 'future', description: 'Beispiel: Ab morgen Nachmittag sind schwere Gewitter mit Hagel möglich.', onset: new Date(now + 17 * 3600000).toISOString(), expires: new Date(now + 23 * 3600000).toISOString() }] });
   status.home = demoHome();
   status.event = { id: 'live', start: now - 52 * MIN, strikesTotal: 365, peakLevel: status.level, frames: 11 };
   Object.assign(state, { status, grid, samples, demo: true, log: [
@@ -146,7 +147,7 @@ function render() {
   $('sb-lv').textContent = `STUFE ${s.level}`; $('sb-name').textContent = s.levelName;
   $('sb-head').textContent = s.level > 0 ? '· ' + s.headline : ''; $('sb-idx').textContent = s.score;
   $('dwd').hidden = !s.alerts?.length;
-  $('dwd').innerHTML = (s.alerts || []).map((a) => `<div><b>DWD · ${esc(a.event)}</b> – ${esc(a.headline || '')}</div>`).join('');
+  $('dwd').innerHTML = (s.alerts || []).map((a) => `<div class="${a.phase === 'upcoming' || a.pre ? 'pre' : ''}"><b>${a.pre ? 'DWD-VORABINFO' : a.phase === 'upcoming' ? 'DWD · ANGEKÜNDIGT' : 'DWD'} · ${esc(eventName(a))}</b> <span class="mono">${esc(timingText(a, Date.now(), 'Europe/Berlin'))}</span>${a.description ? `<div class="dd">${esc(a.description)}</div>` : ''}</div>`).join('');
   if (state.tab !== 'live') return;
   state.radarView = state.grid ? enrichRadar(analyzeRadar(state.grid, s.updated, { strikeDistKm: s.lightning.nearest10Km }), s) : s.radar;
   renderWarn(s); renderNow(s); renderArrival(s); renderParams(s); renderWindProfile();

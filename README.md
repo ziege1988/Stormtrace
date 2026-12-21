@@ -27,7 +27,7 @@ schickt Warnungen mit passender Priorität aufs Handy und auf den Mac.
 |---|---|---|
 | Deine Ecowitt-Station | Blitzentfernung, Blitzzähler, Böen, Wind, Druck, Temperatur, Regenrate | Cloud-API v3 oder Direkt-Upload |
 | DWD RADOLAN über [Bright Sky](https://brightsky.dev) | Radar, 1 km, alle 5 min, **Nowcast bis +2 h** | nur Deutschland und Randgebiete |
-| DWD-Warnungen über Bright Sky | Amtliche Warnungen für deinen Standort | |
+| DWD-Warnungen über Bright Sky | Amtliche Warnungen und Vorabinformationen für deinen Standort, mit Beginn und Ende. Push sofort mit Zeitraum („morgen 14:00 – 20:00 Uhr, beginnt in 18 h“), Gefahren und DWD-Handlungsempfehlungen, dazu eine Erinnerung ~45 min vor Beginn. Angekündigte Warnungen heben die Warnstufe erst, wenn sie gelten. | |
 | [Open-Meteo](https://open-meteo.com) | CAPE, Lifted Index, Scherung, Höhenwind, Nullgradgrenze, Modellböen | |
 
 ---

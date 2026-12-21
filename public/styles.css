@@ -151,6 +151,10 @@ menu { display: flex; justify-content: flex-end; gap: 6px; margin: 0; padding: 0
 .sb-idx { font-size: 10.5px; color: var(--muted); flex: none; } .sb-idx b { color: var(--text); font-size: 13px; }
 .dwd { border: 1px solid #7a2632; background: #2a1016; color: #f6c3ca; border-radius: 6px; padding: 6px 10px; font-size: 12px; }
 .dwd b { color: #fff; }
+.dwd > div + div { margin-top: 6px; padding-top: 6px; border-top: 1px solid #5a1f28; }
+.dwd .mono { font-size: 11px; color: #ffd9de; margin-left: 4px; }
+.dwd .dd { margin-top: 2px; opacity: .85; }
+.dwd .pre b { color: #ffd84a; }
 
 .live-top { display: grid; gap: 8px; }
 @media (min-width: 980px) { .live-top { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); align-items: start; } }

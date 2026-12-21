@@ -92,7 +92,7 @@ async function getAlerts(env, h, now) {
   const res = await fetch(`https://api.brightsky.dev/alerts?lat=${h.lat}&lon=${h.lon}`);
   if (!res.ok) return c?.data ?? [];
   const j = await res.json();
-  const data = (j.alerts || []).map((a) => ({ id: String(a.alert_id || a.id), event: a.event_de || a.event_en, headline: a.headline_de || a.headline_en, description: a.description_de || a.description_en, severity: a.severity, onset: a.onset, expires: a.expires }));
+  const data = (j.alerts || []).map((a) => ({ id: String(a.alert_id || a.id), event: a.event_de || a.event_en, headline: a.headline_de || a.headline_en, description: a.description_de || a.description_en, severity: a.severity, urgency: a.urgency, certainty: a.certainty, instruction: a.instruction_de || a.instruction_en, effective: a.effective, onset: a.onset, expires: a.expires }));
   await dbPut(env, 'alerts', { t: now, data });
   return data;
 }

@@ -1,4 +1,5 @@
 // Stormtrace – zusammenfassende Warnung in Worten (für App und Push).
+import { phase, windowText, eventName } from './dwd.js';
 // Baut aus allen Auswertungen (Station, Radar, Modell, DWD) einen kurzen Lagetext mit Verhaltenshinweisen.
 
 const ADJ = { N: 'nördlich', NNO: 'nordnordöstlich', NO: 'nordöstlich', ONO: 'ostnordöstlich', O: 'östlich', OSO: 'ostsüdöstlich', SO: 'südöstlich', SSO: 'südsüdöstlich',
@@ -25,15 +26,19 @@ export function buildSummary(s, { tz = 'Europe/Berlin' } = {}) {
   const rain = Math.max(r?.peakForecastMmH ?? 0, sc?.maxMmH ?? 0, st.rainRate ?? 0);
   const sentences = [], advice = [];
 
+  const nowU = s.updated || Date.now();
+  const coming = (s.alerts || []).filter((a) => phase(a, nowU) === 'upcoming' || a.pre);
+  const comingTxt = coming.length ? `${coming[0].pre ? 'DWD-Vorabinformation' : 'Angekündigte DWD-Warnung'}: ${eventName(coming[0])}, ${windowText(coming[0], nowU, tz)}.` : '';
   if (!L.active && s.level <= 1) {
-    if (!e) return { level: s.level, title: TITLES[0], text: 'Keine Gewitter in Sicht. Modelldaten derzeit nicht verfügbar.', advice };
-    if (s.level === 0) return { level: 0, title: TITLES[0], text: `Keine Gewitter in Sicht. Gewitterpotenzial heute ${e.potentialLabel} (${e.probability} %).`, advice };
+    if (!e) return { level: s.level, title: TITLES[0], text: `Derzeit keine Gewitter. Modelldaten derzeit nicht verfügbar.${comingTxt ? ' ' + comingTxt : ''}`, advice };
+    if (s.level === 0) return { level: 0, title: TITLES[0], text: `Derzeit keine Gewitter in Sicht. Gewitterpotenzial heute ${e.potentialLabel} (${e.probability} %).${comingTxt ? ' ' + comingTxt : ''}`, advice };
     const hz = [];
     if ((e.gustPotentialKmh ?? 0) >= 60) hz.push(`Böen bis ${e.gustPotentialKmh} km/h`);
     if ((e.hail?.maxCm ?? 0) >= 1) hz.push(`Hagel bis ${num(e.hail.maxCm)} cm`);
     sentences.push(`Heute sind Gewitter möglich (Wahrscheinlichkeit ${e.probability} %)${e.thunderHours?.length ? `, am ehesten ${e.thunderHours.length > 1 ? `zwischen ${e.thunderHours[0]} und ${e.thunderHours[e.thunderHours.length - 1]} Uhr` : `gegen ${e.thunderHours[0]} Uhr`}` : ''}.`);
     if (e.organisation && e.organisation !== 'keine') sentences.push(`Erwartete Form: ${e.organisation}.`);
     if (hz.length) sentences.push(`Mögliche Begleiterscheinungen: ${list(hz)}.`);
+    if (comingTxt) sentences.push(comingTxt);
     return { level: 1, title: TITLES[1], text: sentences.join(' '), advice };
   }
 
@@ -65,8 +70,10 @@ export function buildSummary(s, { tz = 'Europe/Berlin' } = {}) {
   else if ((st.gustMax10 ?? 0) >= 60) sentences.push(`Deine Station hat bereits ${st.gustMax10} km/h gemessen.`);
 
   // 6) Amtlich
-  const dwd = (s.alerts || [])[0];
-  if (dwd) sentences.push(`Amtlich: DWD-Warnung „${dwd.event.toLowerCase().replace(/(^|[\s-])\S/g, (u) => u.toUpperCase())}“.`);
+  const now = s.updated || Date.now();
+  const cur = (s.alerts || []).find((a) => phase(a, now) === 'active' && !a.pre);
+  if (cur) sentences.push(`Amtlich: DWD-Warnung „${eventName(cur)}“, ${windowText(cur, now, tz)}.`);
+  else if (comingTxt) sentences.push(comingTxt);
 
   // Verhaltenshinweise
   if (near != null && near <= 15) advice.push('Aufenthalt im Freien beenden und Schutz in einem Gebäude suchen');

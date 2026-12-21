@@ -1,5 +1,6 @@
 import { rotationEstimate, chaserParams } from './storm.js';
 import { buildSummary } from './summary.js';
+import { phase, isPreInfo, eventName } from './dwd.js';
 // Stormtrace – Kernanalyse: Stationsdaten (Blitzsensor, Wind, Druck, Regen) + Umgebung + Radar + DWD-Warnungen
 // -> Warnstufe 0–5, Intensitätsindex 0–100, Ankunftszeit, Hagel-/Böenabschätzung.
 
@@ -154,9 +155,14 @@ export function analyze({ samples = [], env = null, radar = null, alerts = [], n
   const gust = buildGust(env, L, S);
 
   // 7) Offizielle DWD-Warnungen
-  const active = (alerts || []).filter((a) => !a.expires || Date.parse(a.expires) > now);
+  // Nur bereits gültige Warnungen heben die Stufe; künftige (Vorabinformation / Beginn später) nur als Hinweis.
+  const active = (alerts || []).filter((a) => phase(a, now) !== 'expired');
   for (const a of active) {
     const s = sevRank[a.severity] || 0;
+    if (phase(a, now) === 'upcoming' || isPreInfo(a)) {
+      if (s >= 2 && /GEWITTER|UNWETTER|HAGEL|ORKAN|STURM/i.test(a.event) && Date.parse(a.onset || 0) - now < 12 * 60 * MIN) up(1, `DWD kündigt an: ${eventName(a)}`);
+      continue;
+    }
     if (s >= 4) up(5, `DWD: ${a.event}`); else if (s === 3) up(4, `DWD: ${a.event}`); else if (s === 2 && /GEWITTER/i.test(a.event)) up(3, `DWD: ${a.event}`);
   }
 
@@ -196,7 +202,7 @@ export function analyze({ samples = [], env = null, radar = null, alerts = [], n
     updated: now, level, levelName: meta.name, color: meta.color, emoji: meta.emoji, score,
     headline, reasons: [...new Set(reasons)],
     lightning: L, station: S, hail, gust, eta, env, radar, chaser,
-    alerts: active.map((a) => ({ id: a.id, event: a.event, headline: a.headline, severity: a.severity, onset: a.onset, expires: a.expires, description: a.description })),
+    alerts: active.map((a) => ({ id: a.id, event: a.event, headline: a.headline, severity: a.severity, urgency: a.urgency, onset: a.onset, expires: a.expires, description: a.description, instruction: a.instruction, phase: phase(a, now), pre: isPreInfo(a) })),
   };
   result.summary = buildSummary(result);
   return result;

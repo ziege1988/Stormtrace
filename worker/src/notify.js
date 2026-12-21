@@ -1,5 +1,7 @@
 // Benachrichtigungslogik (rein, testbar) + Versand über ntfy (kostenlos, iOS/Android/Mac).
 
+import { phase, isPreInfo, timingText, windowText, recommendations, hazards, eventName, onsetMs, relMin, startText } from '../../public/shared/dwd.js';
+
 const MIN = 60000;
 export const LEVEL_TO_PRIORITY = [1, 2, 3, 4, 5, 5];
 const SEV_PRIO = { minor: 3, moderate: 4, severe: 5, extreme: 5 };
@@ -43,7 +45,7 @@ export function stormDetails(s, tz) {
 export function decide(s, st = {}, now = Date.now(), cfg = {}) {
   const tz = cfg.tz || 'Europe/Berlin';
   const minLevel = cfg.minLevel ?? 2;
-  st = { notifiedLevel: 0, notifiedAt: 0, gustNotified: 0, jumpAt: 0, outflowAt: 0, imminentSent: false, alertIds: [], outlookDay: null, ...st };
+  st = { notifiedLevel: 0, notifiedAt: 0, gustNotified: 0, jumpAt: 0, outflowAt: 0, imminentSent: false, alertIds: [], alertRemind: [], outlookDay: null, ...st };
   const msgs = [];
   const L = s.lightning;
   const push = (m) => msgs.push({ tags: [], ...m });
@@ -75,11 +77,23 @@ export function decide(s, st = {}, now = Date.now(), cfg = {}) {
     st.outflowAt = now;
   }
   // 6) Offizielle DWD-Warnungen
+  //    neu → sofort mit Zeitraum („wann was“); bei späterem Beginn zusätzlich Erinnerung ~45 min vorher
   for (const a of s.alerts || []) {
-    if (st.alertIds.includes(a.id)) continue;
-    push({ title: `DWD: ${a.headline || a.event}`, message: (a.description || '').slice(0, 600), priority: SEV_PRIO[a.severity] || 3, tags: ['loudspeaker'], kind: 'dwd' });
+    const ph = phase(a, now), pre = isPreInfo(a), sev = SEV_PRIO[a.severity] || 3;
+    if (ph === 'expired') continue;
+    if (!st.alertIds.includes(a.id)) {
+      const title = pre ? `📢 DWD-Vorabinformation: ${eventName(a)}` : ph === 'upcoming' ? `🔔 DWD-Warnung ab ${startText(a, now, tz)}: ${eventName(a)}` : `⚠️ DWD-Warnung: ${eventName(a)}`;
+      const hz = hazards(a), rec = recommendations(a);
+      const message = [`🕑 ${timingText(a, now, tz)}`, (a.description || '').trim().slice(0, 450), hz ? `Gefahren: ${hz}` : null, rec.length ? `→ ${rec.join('\n→ ')}` : null].filter(Boolean).join('\n');
+      push({ title, message, priority: pre ? Math.min(sev, 3) : ph === 'upcoming' ? Math.min(sev, 4) : sev, tags: ['loudspeaker'], kind: 'dwd', tag: `dwd-${a.id}` });
+      if (ph === 'upcoming' && onsetMs(a) - now < 60 * MIN) st.alertRemind.push(a.id); // beginnt ohnehin gleich
+    } else if (ph === 'upcoming' && !pre && sev >= 3 && !st.alertRemind.includes(a.id) && onsetMs(a) - now <= 45 * MIN) {
+      push({ title: `⏰ In ${relMin((onsetMs(a) - now) / MIN)}: ${eventName(a)}`, message: `Die DWD-Warnung gilt ${windowText(a, now, tz)}.${hazards(a) ? `\nGefahren: ${hazards(a)}` : ''}`, priority: Math.max(sev, 4), tags: ['alarm_clock'], kind: 'dwd', tag: `dwd-${a.id}` });
+      st.alertRemind.push(a.id);
+    }
   }
   st.alertIds = (s.alerts || []).map((a) => a.id);
+  st.alertRemind = st.alertRemind.filter((id) => st.alertIds.includes(id));
 
   // 7) Entwarnung (30/30-Regel) bzw. stilles Zurücksetzen
   if (st.notifiedLevel >= 2 && !L.active && s.level <= 1) {
