@@ -1,4 +1,5 @@
 import { rotationEstimate, chaserParams } from './storm.js';
+import { buildSummary } from './summary.js';
 // Stormtrace – Kernanalyse: Stationsdaten (Blitzsensor, Wind, Druck, Regen) + Umgebung + Radar + DWD-Warnungen
 // -> Warnstufe 0–5, Intensitätsindex 0–100, Ankunftszeit, Hagel-/Böenabschätzung.
 
@@ -191,12 +192,14 @@ export function analyze({ samples = [], env = null, radar = null, alerts = [], n
 
   const meta = LEVELS[level];
   const headline = buildHeadline(level, L, eta, S);
-  return {
+  const result = {
     updated: now, level, levelName: meta.name, color: meta.color, emoji: meta.emoji, score,
     headline, reasons: [...new Set(reasons)],
     lightning: L, station: S, hail, gust, eta, env, radar, chaser,
     alerts: active.map((a) => ({ id: a.id, event: a.event, headline: a.headline, severity: a.severity, onset: a.onset, expires: a.expires, description: a.description })),
   };
+  result.summary = buildSummary(result);
+  return result;
 }
 
 function buildHail(env, L, S, radar) {

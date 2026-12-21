@@ -258,3 +258,14 @@ details.more[open] summary::before { content: '▾ '; }
 .widget .tab.on { display: block; }
 .widget .sonar { width: 100vw; height: 100vw; aspect-ratio: auto; }
 .widget .live-top, .widget .panel.flush { width: 100vw; min-width: 0; }
+
+/* Zusammenfassende Warnung */
+.side { display: grid; gap: 8px; align-content: start; min-width: 0; }
+.warnbox { border-left: 4px solid var(--lv); }
+.warnbox .wt { display: flex; align-items: baseline; gap: 8px; font: 700 12px/1.3 var(--mono); letter-spacing: 1px; text-transform: uppercase; color: var(--lv); filter: brightness(1.6) saturate(1.1); margin-bottom: 5px; }
+.warnbox .wt span { margin-left: auto; font-weight: 400; letter-spacing: 0; color: var(--dim); text-transform: none; filter: none; font-size: 10.5px; }
+.warnbox p { margin: 0; font-size: 13.5px; line-height: 1.5; }
+.warnbox ul { margin: 7px 0 0; padding: 0; list-style: none; display: grid; gap: 3px; }
+.warnbox li { font-size: 12.5px; padding-left: 16px; position: relative; color: #e9edf3; }
+.warnbox li::before { content: '›'; position: absolute; left: 3px; color: var(--lv); filter: brightness(1.6); font-weight: 700; }
+.warnbox .src { margin-top: 6px; font-size: 10px; color: var(--dim); }

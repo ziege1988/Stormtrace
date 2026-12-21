@@ -149,7 +149,7 @@ function render() {
   $('dwd').innerHTML = (s.alerts || []).map((a) => `<div><b>DWD · ${esc(a.event)}</b> – ${esc(a.headline || '')}</div>`).join('');
   if (state.tab !== 'live') return;
   state.radarView = state.grid ? enrichRadar(analyzeRadar(state.grid, s.updated, { strikeDistKm: s.lightning.nearest10Km }), s) : s.radar;
-  renderNow(s); renderArrival(s); renderParams(s); renderWindProfile();
+  renderWarn(s); renderNow(s); renderArrival(s); renderParams(s); renderWindProfile();
   renderMore(s);
   drawRadar();
 }
@@ -158,6 +158,15 @@ function enrichRadar(r, s) {
   if (!r?.cells) return r;
   for (const c of r.cells) c.rotation = rotationEstimate(c, s.env, { jump: s.lightning.jump });
   return r;
+}
+
+// ---- Zusammenfassende Warnung
+function renderWarn(s) {
+  const w = s.summary; if (!w) { $('warnbox').hidden = true; return; }
+  $('warnbox').hidden = false;
+  $('warnbox').innerHTML = `<div class="wt">${esc(w.title)}${s.home?.name ? ` · ${esc(s.home.name)}` : ''}<span>Stand ${hm(s.updated)}</span></div><p>${esc(w.text)}</p>` +
+    (w.advice?.length ? `<ul>${w.advice.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : '') +
+    `<div class="src">Automatisch aus Station, Radar und Modell erstellt – keine amtliche Warnung.</div>`;
 }
 
 // ---- Aktuell (Station): nur das Wesentliche
@@ -316,11 +325,11 @@ function drawScope() {
   const L0 = s.lightning, d = L0.nearest10Km ?? L0.nearestKm;
   // Blitzring der Station (Entfernung ohne Richtung)
   if (L0.active && d != null && d <= range && $('lyr-light').checked)
-    o += `<circle cx="${cx}" cy="${cy}" r="${d * kpx}" fill="none" stroke="#ffd84a" stroke-width="2" stroke-dasharray="6 4" class="pulse"/><text x="${cx}" y="${cy + d * kpx + 12}" text-anchor="middle" class="sc-t" fill="#ffd84a">⚡ ${d} km</text>`;
+    o += `<circle cx="${cx}" cy="${cy}" r="${d * kpx}" fill="none" stroke="#ffd84a" stroke-width="2" stroke-dasharray="6 4" class="pulse"/>`;
   // Zellen: Zugbahn (Vergangenheit + 60 min), Rotationsanzeige
   blips = [];
   o += `<clipPath id="cc"><circle cx="${cx}" cy="${cy}" r="${Rpx}"/></clipPath><g clip-path="url(#cc)">`;
-  let nLab = 0, nCor = 0;
+  let nCor = 0;
   const cells = (state.radarView?.cells || []).filter((c) => Math.hypot(c.e, c.n) <= range * 1.05);
   for (const c of cells) {
     const [x, y] = P(c.e, c.n), m = c.motion;
@@ -336,19 +345,35 @@ function drawScope() {
         for (const min of [30, 60]) { const [tx, ty] = P(c.e + (m.u * min) / 60, c.n + (m.v * min) / 60); o += `<circle cx="${tx}" cy="${ty}" r="1.8" fill="#cfd8e3" fill-opacity=".6"/>`; }
       }
       if (m && m.speedKmh >= 5 && corridor) {
-        // Zugkorridor: Zellbreite, nach vorn um ±12° aufgeweitet (Prognoseunsicherheit), 60 min
+        // Zugkorridor: weiche Form mit runder Front, Verlauf nach vorn, Zeitbögen und Chevrons
         const ux = m.u / m.speedKmh, uy = m.v / m.speedKmh, r0 = Math.max(2, Math.min(7, Math.sqrt((c.areaKm2 || 10) / Math.PI)));
-        const at = (min, side) => { const d = (m.speedKmh * min) / 60, hw = r0 + d * 0.14; return P(c.e + ux * d + side * uy * hw, c.n + uy * d - side * ux * hw); };
-        const L1 = [], R1 = []; for (let t = 0; t <= 60; t += 5) { L1.push(at(t, -1)); R1.push(at(t, 1)); }
-        const [gx2, gy2] = P(c.e + ux * m.speedKmh, c.n + uy * m.speedKmh), gid = `cg${blips.length}_${Math.round(x)}`;
-        o += `<linearGradient id="${gid}" gradientUnits="userSpaceOnUse" x1="${x}" y1="${y}" x2="${gx2}" y2="${gy2}"><stop offset="0" stop-color="${col}" stop-opacity="${c.storm ? 0.42 : 0.28}"/><stop offset="1" stop-color="${col}" stop-opacity="0.03"/></linearGradient>`;
-        o += `<polygon points="${[...L1, ...R1.reverse()].map((p) => p.join(',')).join(' ')}" fill="url(#${gid})" stroke="${col}" stroke-opacity="${m.estimated ? 0.25 : 0.55}" stroke-width="1" ${m.estimated ? 'stroke-dasharray="3 3"' : ''}/>`;
-        // Zeitmarken quer zum Korridor, für die Gewitterzelle mit Uhrzeit
+        const hwAt = (min) => r0 + ((m.speedKmh * min) / 60) * 0.14;
+        const at = (min, side) => { const d = (m.speedKmh * min) / 60, hw = hwAt(min); return P(c.e + ux * d + side * uy * hw, c.n + uy * d - side * ux * hw); };
+        const ctr = (min) => P(c.e + (ux * m.speedKmh * min) / 60, c.n + (uy * m.speedKmh * min) / 60);
+        const Lp = [], Rp = []; for (let t = 0; t <= 60; t += 5) { Lp.push(at(t, -1)); Rp.push(at(t, 1)); }
+        const pt = (p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`;
+        const dEnd = m.speedKmh, back = P(c.e - ux * r0 * 1.3, c.n - uy * r0 * 1.3), front = P(c.e + ux * (dEnd + hwAt(60) * 0.7), c.n + uy * (dEnd + hwAt(60) * 0.7));
+        const d = `M${pt(Rp[0])} Q${pt(back)} ${pt(Lp[0])} L${Lp.slice(1).map(pt).join(' L')} Q${pt(front)} ${pt(Rp[12])} L${Rp.slice(0, 12).reverse().map(pt).join(' L')} Z`;
+        const [gx2, gy2] = ctr(60), gid = `cg${Math.round(x)}_${Math.round(y)}`;
+        o += `<linearGradient id="${gid}" gradientUnits="userSpaceOnUse" x1="${x}" y1="${y}" x2="${gx2}" y2="${gy2}"><stop offset="0" stop-color="${col}" stop-opacity="${c.storm ? 0.5 : 0.32}"/><stop offset=".55" stop-color="${col}" stop-opacity="${c.storm ? 0.2 : 0.12}"/><stop offset="1" stop-color="${col}" stop-opacity="0.02"/></linearGradient>`;
+        o += `<linearGradient id="${gid}s" gradientUnits="userSpaceOnUse" x1="${x}" y1="${y}" x2="${gx2}" y2="${gy2}"><stop offset="0" stop-color="${col}" stop-opacity=".9"/><stop offset="1" stop-color="${col}" stop-opacity=".1"/></linearGradient>`;
+        o += `<path d="${d}" fill="url(#${gid})" stroke="url(#${gid}s)" stroke-width="1.4" stroke-linejoin="round" ${m.estimated ? 'stroke-dasharray="3 3"' : ''}/>`;
+        // Zeitbögen bei +15/30/45/60 min (Bögen um die Zelle statt gerader Striche)
         for (const min of [15, 30, 45, 60]) {
-          const [ax, ay] = at(min, -1), [bx, by] = at(min, 1);
-          o += `<line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" stroke="#fff" stroke-opacity="${c.storm ? 0.75 : 0.35}" stroke-width="1"/>`;
-          if (c.storm && min % 30 === 0) o += `<text x="${bx + 3}" y="${by + 3}" class="sc-t" fill="#fff">${hm(s.updated + min * MIN)}</text>`;
+          const A = at(min, -1), B = at(min, 1), rr = Math.hypot(...ctr(min).map((v, k) => v - [x, y][k]));
+          o += `<path d="M${pt(A)} A${rr} ${rr} 0 0 1 ${pt(B)}" fill="none" stroke="#fff" stroke-opacity="${c.storm ? 0.55 - min / 300 : 0.25}" stroke-width="1" stroke-dasharray="${min % 30 ? '2 3' : ''}"/>`;
+          if (c.storm && min % 30 === 0) { const [lx, ly] = B; const t = hm(s.updated + min * MIN); o += `<g transform="translate(${lx + 4},${ly - 2})"><rect x="0" y="-9" width="${t.length * 6.2 + 8}" height="13" rx="6.5" fill="#05090c" fill-opacity=".8" stroke="#fff" stroke-opacity=".35"/><text x="4" y="1" class="sc-t" fill="#fff">${t}</text></g>`; }
         }
+        // Chevrons (Variante B): drei verblassende Winkel in Zugrichtung
+        const [qx, qy] = P(c.e + ux, c.n + uy), sx = (qx - x) / Math.hypot(qx - x, qy - y), sy = (qy - y) / Math.hypot(qx - x, qy - y), nx = -sy, ny = sx;
+        const sz = c.storm ? 1.25 : 0.95;
+        const off = Math.max(14, (r0 * 1.6 * 60) / m.speedKmh); // erst außerhalb des Zellkerns
+        [0, 9, 18].forEach((dm, i) => {
+          const [cx2, cy2] = ctr(off + dm);
+          const q = (f, g) => [cx2 + sx * f * sz + nx * g * sz, cy2 + sy * f * sz + ny * g * sz];
+          const poly = [q(4, 0), q(-2.5, 6.5), q(-6, 6.5), q(0.5, 0), q(-6, -6.5), q(-2.5, -6.5)].map(pt).join(' L');
+          o += `<path d="M${poly} Z" fill="#fff" fill-opacity="${(0.95 - i * 0.27).toFixed(2)}" stroke="#000" stroke-opacity=".55" stroke-width="1.2" stroke-linejoin="round"/>`;
+        });
       }
     }
     const rl = c.rotation?.level || 0;
@@ -356,19 +381,12 @@ function drawScope() {
     o += `<circle cx="${x}" cy="${y}" r="${c.storm ? 7 : 5.5}" fill="${col}" fill-opacity=".35" stroke="${col}" stroke-width="2"/>`;
     if (rl >= 1) {
       const rr = 15, rc = ROTCOL[rl], spin = c.rotation.sense === 'antizyklonal' ? 360 : -360;
-      o += `<g><path d="M${x + rr} ${y} A${rr} ${rr} 0 1 0 ${x} ${y + rr}" fill="none" stroke="${rc}" stroke-width="2.2" marker-end="url(#ah)"/><animateTransform attributeName="transform" type="rotate" from="0 ${x} ${y}" to="${spin} ${x} ${y}" dur="${[0, 3, 2, 1.2][rl]}s" repeatCount="indefinite"/></g>`;
+      o += `<g><circle cx="${x}" cy="${y}" r="${rr}" fill="none" stroke="${rc}" stroke-width="2.2" stroke-dasharray="${(rr * 2 * Math.PI) / 8 * 0.6} ${(rr * 2 * Math.PI) / 8 * 0.4}" stroke-linecap="round"/><animateTransform attributeName="transform" type="rotate" from="0 ${x} ${y}" to="${spin} ${x} ${y}" dur="${[0, 4, 2.5, 1.4][rl]}s" repeatCount="indefinite"/></g>`;
     }
-    const lab = c.storm ? `${c.lightning ? '⚡ ' : ''}${c.maxMmH} mm/h${rl ? ` · ROT ${c.rotation.label}` : ''}` : `${c.maxMmH}${rl >= 2 ? ' · ROT' : ''}`;
-    if (c.storm || (nLab < 3 && (c.maxMmH >= 50 || rl >= 2))) { nLab++; o += `<text x="${x + 11}" y="${y - 9}" class="sc-t sc-l" fill="#eafff3">${lab}</text>`; }
     o += '</g>';
   }
   o += '</g>';
-  // Zuhause + Windpfeil der Station
-  const st = s.station;
-  if (st.windDir != null && (st.windKmh ?? 0) >= 1) {
-    const r = (((st.windDir + 180) % 360) * Math.PI) / 180, l = 14 + Math.min(26, (st.gustKmh ?? 0) / 3);
-    o += `<line x1="${cx}" y1="${cy}" x2="${cx + Math.sin(r) * l}" y2="${cy - Math.cos(r) * l}" stroke="#56c2e6" stroke-width="2.2" marker-end="url(#ah)"/>`;
-  }
+  // Zuhause
   o += `<circle cx="${cx}" cy="${cy}" r="4.5" fill="#fff" stroke="#2f7bff" stroke-width="2.5"/>`;
   svg.innerHTML = o;
   blips = [...svg.querySelectorAll('.blip')].map((g) => ({ b: +g.dataset.b, halo: g.querySelector('.halo') }));

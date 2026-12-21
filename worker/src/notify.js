@@ -21,6 +21,7 @@ function inQuietHours(ms, spec, tz) {
 }
 
 export function stormDetails(s, tz) {
+  if (s.summary?.text && s.level >= 2) return s.summary.text + (s.summary.advice?.length ? `\n→ ${s.summary.advice.slice(0, 2).join('\n→ ')}` : '');
   const L = s.lightning, lines = [];
   if (L.active) {
     let l = `⚡ Blitze: nächster ${L.nearest10Km ?? L.nearestKm} km, ${L.strikes10} in 10 min (${L.trend})`;
