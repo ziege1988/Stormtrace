@@ -1,0 +1,42 @@
+# Direkte Bereitstellung ohne Cloudflare-Assets (App-Dateien werden eingepackt):
+#   npm run deploy:direct
+name = "stormtrace"
+workers_dev = true
+preview_urls = false
+main = "src/direct.js"
+compatibility_date = "2025-06-01"
+
+# Alle 2 Minuten prüfen (kostenloser Tarif erlaubt bis zu 5 Cron-Trigger)
+[triggers]
+crons = ["*/2 * * * *"]
+
+
+# Speicher: D1-Datenbank (bereits angelegt)
+[[d1_databases]]
+binding = "DB"
+database_name = "stormtrace"
+database_id = "d7f7ad33-0924-4773-b93d-12d9b87377fb"
+
+[vars]
+# Standort Zuhause: NICHT hier eintragen, falls das Repository öffentlich ist!
+# Stattdessen als Secret setzen (HOME_LAT / HOME_LON, siehe unten).
+# Ganz leer = Koordinaten aus dem Ecowitt-Gerät übernehmen.
+HOME_NAME = "Zuhause"
+TZ = "Europe/Berlin"
+# ab welcher Warnstufe gepusht wird (1 = schon Gewitterlage, 2 = Blitze im 40-km-Umkreis)
+MIN_NOTIFY_LEVEL = "2"
+# Ruhezeit: nur Priorität 4–5 (z. B. "23-6"), leer = aus
+QUIET_HOURS = ""
+NTFY_SERVER = "https://ntfy.sh"
+# Adresse der App, wird als Klick-Ziel in Benachrichtigungen verwendet
+APP_URL = "https://stormtrace.ziege-machmaeh.workers.dev"
+# DWD-Warnungen: "gewitter" = nur Gewitter, Sturm, Hagel, Starkregen · "alle" = auch Frost, Glätte, Nebel, Hitze …
+DWD_EVENTS = "gewitter"
+# Auf "false" setzen, falls der Worker das CPU-Limit des Gratis-Tarifs überschreitet
+RADAR_IN_WORKER = "true"
+# Gewitter ins Archiv aufnehmen ab dieser Spitzen-Warnstufe (3 = Gewitter in der Nähe)
+ARCHIVE_MIN_LEVEL = "3"
+
+# Geheimnisse (NICHT hier eintragen, sondern mit  npx wrangler secret put NAME):
+#   ECOWITT_APP_KEY, ECOWITT_API_KEY, ECOWITT_MAC, NTFY_TOPIC, APP_TOKEN, INGEST_TOKEN,
+#   HOME_LAT, HOME_LON  (optional, Dezimalgrad, z. B. 50.12345)
