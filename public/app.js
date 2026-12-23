@@ -54,6 +54,10 @@ async function load(refresh = false) {
     if (state.tab === 'archiv') loadEvents();
     loadRecords();
   } catch (e) {
+    if (WIDGET) { // im Widget nie still auf die Demo ausweichen
+      $('wline').innerHTML = `<div class="w1"><b>Keine Verbindung</b></div><div class="w2">${/401|unauthorized/i.test(e.message) ? 'App-Passwort (TOKEN) im Widget prüfen' : esc(e.message)}</div>`;
+      return;
+    }
     if (!cfg.base && !localStorage.getItem('st.everConnected')) return loadDemo();
     showError('Keine Verbindung zum Stormtrace-Server: ' + e.message);
   }
@@ -181,13 +185,25 @@ function renderNow(s) {
   const st = s.station, L0 = s.lightning, near = L0.nearest10Km ?? L0.nearestKm;
   $('age').textContent = st.sampleAgeMin != null ? `vor ${st.sampleAgeMin} min · ${st.source || ''}` : '';
   $('now').innerHTML = [
-    C6('Blitz', L0.active ? fi(near) : '–', L0.active ? 'km' : '', L0.active ? `${fx(L0.ratePerMin)}/min · ${L0.trend}` : 'keine in 30 min', near != null && L0.active ? (near <= 10 ? 'hot' : near <= 20 ? 'warm' : '') : ''),
+    L0.active
+      ? C6('Blitz', fi(near), 'km', `${fx(L0.ratePerMin)}/min · ${L0.trend}`, near <= 10 ? 'hot' : near <= 20 ? 'warm' : '')
+      : C6('Letzter Blitz', st.lastStrikeKm != null ? fi(st.lastStrikeKm) : '–', st.lastStrikeKm != null ? 'km' : '', st.lastStrikeAt ? `${agoText(st.lastStrikeAt)}${st.strikesToday ? ` · heute ${st.strikesToday}` : ''}` : 'noch keiner erfasst'),
     C6('Böe', fi(st.gustKmh), 'km/h', `Ø ${fi(st.windKmh)} ${st.windDirName || ''} · 10′ max ${fi(st.gustMax10)}`, (st.gustMax10 ?? 0) >= 60 ? 'hot' : (st.gustMax10 ?? 0) >= 40 ? 'warm' : ''),
     C6('Regen', fx(st.rainRate), 'mm/h', `heute ${fx(st.rainDaily)} mm`, (st.rainRate ?? 0) >= 25 ? 'hot' : (st.rainRate ?? 0) >= 10 ? 'warm' : ''),
     C6('Temperatur', fx(st.tempC), '°C', st.tempDrop >= 1 ? `20′ −${fx(st.tempDrop)} K` : '20′ stabil', st.tempDrop >= 3 ? 'warm' : ''),
     C6('Luftdruck', fx(st.pressHpa), 'hPa', `3 h ${st.pressTrend3h > 0 ? '+' : ''}${fx(st.pressTrend3h)}${st.pressJump >= 0.5 ? ` · 15′ +${fx(st.pressJump)}` : ''}`, st.outflow ? 'hot' : st.pressJump >= 1.2 ? 'warm' : ''),
     C6('Taupunkt', fx(st.dewC), '°C', `rF ${fi(st.humidity)} %`),
   ].join('');
+}
+
+// „vor 12 min“, „heute 14:05“, „gestern 18:40“, „am 31.08.“
+function agoText(t) {
+  const m = Math.round((Date.now() - t) / MIN);
+  if (m < 60) return `vor ${Math.max(1, m)} min`;
+  const d = new Date(t), today = new Date(); const y = new Date(today - 864e5);
+  if (d.toDateString() === today.toDateString()) return `heute ${hm(t)}`;
+  if (d.toDateString() === y.toDateString()) return `gestern ${hm(t)}`;
+  return `am ${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear() !== today.getFullYear() ? d.getFullYear() : ''}`;
 }
 
 // ---- Ankunft

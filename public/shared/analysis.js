@@ -107,6 +107,9 @@ export function analyzeStation(samples, now) {
     outflow: pressJump >= 1.2 && tempDrop >= 3,
     sampleAgeMin: cur.t ? Math.round((now - cur.t) / MIN) : null,
     source: cur.source || null,
+    // Blitzsensor: letzter registrierter Blitz (auch außerhalb des 30-min-Fensters) und Zähler heute
+    lastStrikeKm: cur.strikeDistKm ?? null, lastStrikeAt: cur.strikeTime ?? null, strikesToday: cur.strikeCount ?? null,
+    rain1h: cur.rain1hMm ?? null, raining: cur.raining ?? null, solar: cur.solarWm2 ?? null, uvi: cur.uvi ?? null, battLightning: cur.battLightning ?? null,
   };
 }
 

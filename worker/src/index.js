@@ -123,7 +123,16 @@ async function pipeline(env, { newSample = null, fetchStation = true } = {}) {
   const uploadActive = lastUpload && now - lastUpload.t < 3 * MIN;
   if (newSample) samples.push(newSample);
   else if (fetchStation && !uploadActive && env.ECOWITT_API_KEY) {
-    try { samples.push(normalizeApiV3(await fetchEcowitt(env), now)); } catch (e) { errors.push(String(e.message || e)); }
+    try {
+      const raw = await fetchEcowitt(env);
+      samples.push(normalizeApiV3(raw, now));
+      // Übersicht der gelieferten Sensorgruppen/Felder (ohne Messwerte) – zeigt, welche Sensoren die Station hat
+      const prevShape = await dbGet(env, 'ecowitt_shape', null);
+      if (raw?.data && (!prevShape || now - prevShape.t > 60 * MIN)) {
+        const shape = Object.fromEntries(Object.entries(raw.data).map(([g, v]) => [g, v && typeof v === 'object' ? Object.keys(v) : typeof v]));
+        await dbPut(env, 'ecowitt_shape', { t: now, shape, lightning: raw.data.lightning ?? null });
+      }
+    } catch (e) { errors.push(String(e.message || e)); }
   }
   samples = samples.filter((s) => s.t >= now - KEEP_MIN * MIN).sort((a, b) => a.t - b.t);
   // doppelte Zeitstempel entfernen

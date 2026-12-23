@@ -51,7 +51,13 @@ export function normalizeApiV3(json, now = Date.now()) {
     rainDailyMm: round(conv(rain.daily, 'rain')),
     strikeDistKm: round(conv(L.distance, 'dist')),
     strikeCount: f(L.count?.value ?? L.count),
-    strikeTime: null,
+    // Zeitpunkt des letzten Blitzes: steht bei Ecowitt am Entfernungswert
+    strikeTime: f(L.distance?.time) ? f(L.distance.time) * 1000 : null,
+    rain1hMm: round(conv(rain['1_hour'], 'rain')),
+    raining: rain.state != null ? f(rain.state?.value ?? rain.state) === 1 : null,
+    solarWm2: f(d.solar_and_uvi?.solar?.value),
+    uvi: f(d.solar_and_uvi?.uvi?.value),
+    battLightning: f(d.battery?.lightning_sensor?.value),
     source: 'ecowitt-api',
   };
 }
