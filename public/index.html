@@ -31,6 +31,7 @@
   </nav>
   <div id="demo-banner" class="note" hidden>DEMO · simuliertes Gewitter (Zug aus WSW, 41 km/h). Server unter ⚙ verbinden.</div>
   <div id="error-banner" class="note err" hidden></div>
+  <div id="push-banner" class="note err" hidden><span id="push-banner-txt"></span> <button class="btn sm" id="push-fix">Neu aktivieren</button></div>
 
   <main>
     <!-- ======================= LIVE ======================= -->
@@ -137,8 +138,9 @@
       <div class="panel" id="ev-live" hidden></div>
       <div class="panel">
         <div class="ph">Gewitter-Archiv <span class="ph-r" id="ev-count"></span></div>
+        <div class="fcstats mono" id="fc-stats" hidden></div>
         <div class="tblwrap"><table class="tbl mono click" id="events"></table></div>
-        <p class="fn">Aufgezeichnet werden Gewitter ab Warnstufe 3 an deiner Station: Kennwerte, Zeitreihe und Radarbilder alle 5 Minuten.</p>
+        <p class="fn">Aufgezeichnet werden Gewitter ab Warnstufe 3 an deiner Station: Kennwerte, Zeitreihe und Radarbilder alle 5 Minuten. „Prognose“ vergleicht die vorhergesagte mit der tatsächlichen Ankunft an deiner Station (Regenbeginn, Böenfront oder Blitze ≤ 3 km).</p>
       </div>
       <div class="panel" id="ev-detail" hidden></div>
     </section>

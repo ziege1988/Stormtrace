@@ -301,3 +301,11 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
 .widget .wline .w2 { color: #ffd84a; font-size: .9em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .widget .wline .eta { color: #ff8a80; }
 @media (max-width: 250px) { .widget .wline .w2 { display: none; } }
+
+/* Prognose-Check im Archiv */
+.fcstats { font-size: 11px; color: var(--muted); padding: 6px 2px 8px; line-height: 1.5; }
+.fcstats b { color: var(--fg, #e6edf3); font-weight: 600; }
+.fcline { margin-top: 8px; font-size: 12px; line-height: 1.5; color: var(--muted); border-left: 3px solid var(--accent); padding: 4px 8px; }
+.fcline b { color: var(--fg, #e6edf3); }
+.tbl .ok { color: #5fd38d; } .tbl .off { color: var(--accent); }
+#push-fix { margin-left: 6px; padding: 2px 8px; font-size: 11px; border: 1px solid #f2aab4; background: transparent; color: #f2aab4; border-radius: 3px; cursor: pointer; }

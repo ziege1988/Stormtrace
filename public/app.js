@@ -4,7 +4,7 @@ import { analyze, LEVELS } from './shared/analysis.js';
 import { compassDe, buildProfiles, kinematics, windVector } from './shared/env.js';
 import { analyzeRadar, decodeBrightSky, rateColor, RADAR_SCALE, RATE, findCells } from './shared/radar-core.js';
 import { demoSamples, demoEnv, demoRadarGrid, demoProfiles } from './shared/demo.js';
-import { updateEvent } from './shared/archive.js';
+import { updateEvent, forecastStats } from './shared/archive.js';
 import { rotationEstimate, paramClass } from './shared/storm.js';
 import { RECORD_TILES } from './shared/records.js';
 
@@ -802,9 +802,25 @@ function renderArchive() {
     $('ev-live').hidden = false;
     $('ev-live').innerHTML = `<div class="ph">● Aufzeichnung läuft <span class="ph-r mono">seit ${hm(s.event.start)}</span></div><div class="mono" style="font-size:11.5px">${s.event.strikesTotal} Blitze · Spitzenstufe ${s.event.peakLevel} · ${s.event.frames} Radarbilder gesichert</div>`;
   } else $('ev-live').hidden = true;
-  $('events').innerHTML = `<thead><tr><th>Datum</th><th>Start</th><th>Dauer</th><th>St.</th><th>Blitze</th><th>max/min</th><th>nächst. km</th><th>Böe km/h</th><th>Regen mm</th><th>Hagel cm</th></tr></thead><tbody>` +
-    (ev.length ? ev.map((e) => `<tr data-id="${esc(e.id)}"><td>${dmy(e.start)}</td><td>${hm(e.start)}</td><td>${e.durationMin}′</td><td><span class="lv" style="background:${LVC[e.peakLevel]}">${e.peakLevel}</span></td><td>${e.strikesTotal}</td><td>${fx(e.maxRatePerMin)}</td><td>${e.nearestKm ?? '–'}</td><td>${fi(e.maxGustKmh)}</td><td>${fx(e.rainSumMm)}</td><td>${e.hailMeasuredCm != null ? `<b>${fx(e.hailMeasuredCm)}</b> gem.` : e.hailMaxCm >= 1 ? `≤${fx(e.hailMaxCm)}` : '–'}</td></tr>`).join('') : '<tr><td colspan="10">Noch keine Gewitter aufgezeichnet.</td></tr>') + '</tbody>';
+  const fs = forecastStats(ev);
+  $('fc-stats').hidden = !fs.n;
+  if (fs.n) $('fc-stats').innerHTML = `<b>Prognose-Check</b> · ${fs.timed ? `Ankunftszeit im Schnitt <b>±${fs.mae} min</b> genau${fs.bias ? ` (kam eher ${Math.abs(fs.bias)} min ${fs.bias > 0 ? 'später' : 'früher'})` : ''} · Vorwarnzeit Ø ${fs.leadAvg} min · ` : ''}${fs.hits}/${fs.n} Treffer (±10 min)${fs.missed ? ` · ${fs.missed}× ohne Vorwarnung` : ''}${fs.passed ? ` · ${fs.passed}× vorbeigezogen` : ''}`;
+  $('events').innerHTML = `<thead><tr><th>Datum</th><th>Start</th><th>Dauer</th><th>St.</th><th>Blitze</th><th>max/min</th><th>nächst. km</th><th>Böe km/h</th><th>Regen mm</th><th>Hagel cm</th><th>Prognose</th></tr></thead><tbody>` +
+    (ev.length ? ev.map((e) => `<tr data-id="${esc(e.id)}"><td>${dmy(e.start)}</td><td>${hm(e.start)}</td><td>${e.durationMin}′</td><td><span class="lv" style="background:${LVC[e.peakLevel]}">${e.peakLevel}</span></td><td>${e.strikesTotal}</td><td>${fx(e.maxRatePerMin)}</td><td>${e.nearestKm ?? '–'}</td><td>${fi(e.maxGustKmh)}</td><td>${fx(e.rainSumMm)}</td><td>${e.hailMeasuredCm != null ? `<b>${fx(e.hailMeasuredCm)}</b> gem.` : e.hailMaxCm >= 1 ? `≤${fx(e.hailMaxCm)}` : '–'}</td><td>${fcShort(e.forecastCheck)}</td></tr>`).join('') : '<tr><td colspan="11">Noch keine Gewitter aufgezeichnet.</td></tr>') + '</tbody>';
   $('events').querySelectorAll('tbody tr[data-id]').forEach((tr) => tr.addEventListener('click', () => openEvent(tr.dataset.id)));
+}
+
+// Kurzform für die Tabelle: „✓ +4′“, „+18′“, „vorbei“, „ohne“
+function fcShort(c) {
+  if (!c) return '–';
+  if (c.errMin != null) return `<span class="${c.result === 'Treffer' ? 'ok' : 'off'}">${c.result === 'Treffer' ? '✓ ' : ''}${c.errMin > 0 ? '+' : c.errMin < 0 ? '−' : '±'}${Math.abs(c.errMin)}′</span>`;
+  return c.result === 'vorbeigezogen' ? 'vorbei' : 'ohne';
+}
+function fcLong(c) {
+  if (!c) return '';
+  if (c.errMin != null) return `Um ${hm(c.madeAt)} vorhergesagt: Ankunft ${hm(c.predictedAt)} (${c.leadMin} min Vorwarnung, ${esc(c.source)}). Tatsächlich ${hm(c.arrivalAt)} (${esc(c.arrivalBy)}): ${c.errMin === 0 ? 'auf die Minute' : `${Math.abs(c.errMin)} min ${c.errMin > 0 ? 'später' : 'früher'}`}${c.result === 'Treffer' ? ' → <b>✓ Treffer</b>' : ''}.`;
+  if (c.result === 'vorbeigezogen') return `Es wurde eine Ankunft vorhergesagt${c.firstAt ? ` (${hm(c.firstAt)})` : ''}, das Gewitter ist aber an deiner Station vorbeigezogen.`;
+  return `Das Gewitter kam um ${hm(c.arrivalAt)} (${esc(c.arrivalBy)}) an, ohne dass vorher eine Ankunftszeit berechnet wurde.`;
 }
 
 let clipTimer = null;
@@ -831,6 +847,7 @@ async function openEvent(id) {
       ${C('Δp max', '+' + fx(e.maxPressJump), 'hPa', e.outflow ? 'Böenfront erkannt' : '')}${C('ΔT max', '−' + fx(e.maxTempDrop), 'K', `${fx(e.tempStart)} → ${fx(e.tempMin)} °C`)}${C('Hagel geschätzt', e.hailMaxCm >= 1 ? '≤' + fx(e.hailMaxCm) : '–', 'cm', e.hailLabel || '')}${C('Hagel gemessen', e.hailMeasuredCm != null ? fx(e.hailMeasuredCm) : '–', 'cm', 'eigene Beobachtung')}
       ${C('Zelle', e.cell ? `${e.cell.distKm} ${compassDe(e.cell.bearing)}` : '–', e.cell ? 'km' : '', e.cell ? `Kern ${e.cell.maxMmH} mm/h` : '')}${C('Zug', e.motion ? e.motion.speedKmh : '–', e.motion ? 'km/h' : '', e.motion ? `→ ${compassDe(e.motion.dirToDeg)}` : '')}${C('DWD', e.alerts?.length || 0, '', e.alerts?.[0]?.event || '')}${C('Radarbilder', grid?.frames.length ?? e.frameCount ?? 0)}
     </div>
+    ${e.forecastCheck ? `<div class="fcline"><b>Prognose-Check</b> ${fcLong(e.forecastCheck)}</div>` : ''}
     <div class="two" style="margin-top:8px">
       <div class="clip"><div class="ph">Radar-Clip <span class="ph-r mono" id="clip-lbl"></span></div><canvas id="clip"></canvas>
         <div class="tl" style="border:0;padding:0"><button class="ibtn sm" id="clip-play">▶</button><input type="range" id="clip-slider" min="0" max="${Math.max(0, (grid?.frames.length || 1) - 1)}" value="0"></div></div>
@@ -959,21 +976,44 @@ async function pushSubscribe() {
   const r = await (await api('/api/push/subscribe', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ subscription: sub.toJSON(), name: deviceName() }) })).json();
   return r.devices;
 }
-$('s-push').addEventListener('click', async () => {
-  const msg = $('s-push-msg');
+async function enablePush(msg) {
   if (cfg.demo) { msg.textContent = 'Im Demo-Modus nicht möglich – zuerst mit dem Server verbinden.'; return; }
   if (!pushSupported()) { msg.textContent = /iPhone|iPad/.test(navigator.userAgent) ? 'Auf iPhone/iPad funktioniert Push nur, wenn Stormtrace über „Teilen → Zum Home-Bildschirm“ installiert und von dort geöffnet wurde (iOS 16.4 oder neuer).' : 'Dieser Browser unterstützt keine Push-Benachrichtigungen.'; return; }
   const perm = await Notification.requestPermission(); // muss direkt im Klick passieren
   if (perm !== 'granted') { msg.textContent = 'Benachrichtigungen wurden nicht erlaubt. Ändern unter Einstellungen → Mitteilungen → Stormtrace.'; return; }
-  try { const n = await pushSubscribe(); msg.textContent = `Aktiv ✓ – ${n} Gerät(e) erhalten Warnungen. Mit „Test-Push“ prüfen.`; localStorage.setItem('st.push', '1'); }
+  try { const n = await pushSubscribe(); msg.textContent = `Aktiv ✓ – ${n} Gerät(e) erhalten Warnungen. Mit „Test-Push“ prüfen.`; localStorage.setItem('st.push', '1'); $('push-banner').hidden = true; localStorage.setItem('st.pushCheck', String(Date.now())); }
   catch (e) { msg.textContent = 'Fehler: ' + e.message; }
-});
+}
+$('s-push').addEventListener('click', () => enablePush($('s-push-msg')));
+$('push-fix').addEventListener('click', () => enablePush($('push-banner-txt')));
+
+// Lebenszeichen-Check: Push kann auf dem iPhone still verfallen (iOS-Update, Mitteilungen aus, Abo abgelaufen).
+// Beim Öffnen der App (höchstens alle 6 h) wird geprüft und das Abo erneuert; klappt das nicht, erscheint ein Hinweis.
+async function checkPush(force = false) {
+  if (cfg.demo || WIDGET || localStorage.getItem('st.push') !== '1') return;
+  const last = +(localStorage.getItem('st.pushCheck') || 0);
+  if (!force && Date.now() - last < 6 * 3600e3) return;
+  const warn = (t) => { $('push-banner-txt').textContent = t; $('push-banner').hidden = false; };
+  if (!pushSupported()) return; // z. B. im Browser statt der installierten App geöffnet
+  if (Notification.permission !== 'granted') return warn('⚠ Push-Warnungen sind aus: Mitteilungen für Stormtrace sind nicht erlaubt (iPhone: Einstellungen → Mitteilungen → Stormtrace).');
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const before = await reg.pushManager.getSubscription();
+    const chk = before ? await (await api('/api/push/check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint: before.endpoint }) })).json() : { registered: false };
+    await pushSubscribe(); // erneuert bzw. meldet das Abo neu an
+    $('push-banner').hidden = true;
+    localStorage.setItem('st.pushCheck', String(Date.now()));
+    if (!chk.registered && chk.removedAt) console.info('Push-Abo war abgelaufen und wurde erneuert');
+  } catch (e) {
+    warn(`⚠ Push-Warnungen kommen evtl. nicht an: ${e.message}`);
+  }
+}
 
 // ============================================================ Start
 let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { drawMeteogram(); if (state.tab === 'profil') renderProfile(); }, 150); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 load();
 // Abo still auffrischen (Abos können ablaufen oder der Server-Schlüssel wechselt)
-if (!cfg.demo && localStorage.getItem('st.push') === '1' && pushSupported() && Notification.permission === 'granted') setTimeout(() => pushSubscribe().catch(() => {}), 3000);
+setTimeout(() => checkPush(true), 3000);
 setInterval(() => { if (!document.hidden && !cfg.demo) load(); }, 60000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !cfg.demo) load(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !cfg.demo) { load(); checkPush(); } });

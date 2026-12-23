@@ -13,6 +13,7 @@ export function newEvent(now) {
     maxGustKmh: null, maxRainRate: null, rainStart: null, rainEnd: null, maxPressJump: 0, maxTempDrop: 0,
     tempStart: null, tempMin: null, hailMaxCm: 0, hailLabel: null, hailHints: [], jumps: 0, outflow: false,
     cell: null, motion: null, alerts: [], timeline: [], frames: [], radarMeta: null,
+    forecasts: [], arrivalAt: null, arrivalBy: null,
   };
 }
 
@@ -50,6 +51,18 @@ export function updateEvent(ev, s, now, { minLevel = 3, radarFrame = null } = {}
   if (s.radar?.motion) ev.motion = s.radar.motion;
   for (const a of s.alerts || []) if (!ev.alerts.some((x) => x.id === a.id)) ev.alerts.push({ id: a.id, event: a.event, severity: a.severity });
 
+  // Prognose-Check: vorhergesagte Ankunft merken (max. alle 4 min) und echte Ankunft an der Station feststellen
+  ev.forecasts ||= []; 
+  if (s.eta && s.eta.minutes > 0 && s.eta.minutes <= 90 && ev.arrivalAt == null) {
+    const lastF = ev.forecasts[ev.forecasts.length - 1];
+    if (!lastF || now - lastF.t >= 4 * MIN) ev.forecasts.push({ t: now, at: s.eta.at, src: s.eta.source });
+    if (ev.forecasts.length > 40) ev.forecasts.splice(1, 1); // erste Prognose behalten
+  }
+  if (ev.arrivalAt == null) {
+    const by = S.raining || (S.rainRate ?? 0) >= 0.5 ? 'Regenbeginn' : S.outflow ? 'Böenfront' : (L.nearest10Km ?? 99) <= 3 ? 'Blitze ≤ 3 km' : null;
+    if (by) { ev.arrivalAt = now; ev.arrivalBy = by; }
+  }
+
   ev.timeline.push({
     t: now, lv: s.level, sc: s.score, d: L.nearest10Km ?? null, n10: L.strikes10, r: L.ratePerMin,
     g: maxN(S.gustKmh, S.gustMax10), rr: S.rainRate, T: S.tempC, p: S.pressHpa,
@@ -83,9 +96,40 @@ export function summarize(ev) {
     hailMaxCm: ev.hailMaxCm, hailLabel: ev.hailLabel, hailHints: ev.hailHints, jumps: ev.jumps, outflow: ev.outflow,
     cell: ev.cell, motion: ev.motion, alerts: ev.alerts,
     frameCount: ev.frames.length,
+    forecastCheck: forecastCheck(ev),
     // nachträglich vom Nutzer ergänzbar
     hailMeasuredCm: null, damage: null, note: null,
     timeline: ev.timeline, frames: ev.frames, radarMeta: ev.radarMeta,
+  };
+}
+
+// Vergleich Prognose ↔ Wirklichkeit. Bewertet wird die erste Prognose, die 10–60 min vor der echten Ankunft
+// abgegeben wurde (das ist die, nach der man handelt), dazu die erste Prognose überhaupt.
+export function forecastCheck(ev) {
+  const F = ev.forecasts || [];
+  if (!F.length && ev.arrivalAt == null) return null;
+  if (ev.arrivalAt == null) return { result: 'vorbeigezogen', forecasts: F.length, firstAt: F[0]?.at ?? null };
+  const lead = F.filter((f) => f.t <= ev.arrivalAt - 10 * MIN && f.t >= ev.arrivalAt - 60 * MIN);
+  const pick = lead[0] || F.filter((f) => f.t < ev.arrivalAt)[0];
+  if (!pick) return { result: 'ohne Vorwarnung', arrivalAt: ev.arrivalAt, arrivalBy: ev.arrivalBy, forecasts: 0 };
+  const errMin = Math.round((ev.arrivalAt - pick.at) / MIN); // + = kam später als vorhergesagt
+  return {
+    result: Math.abs(errMin) <= 10 ? 'Treffer' : errMin > 0 ? 'später' : 'früher',
+    arrivalAt: ev.arrivalAt, arrivalBy: ev.arrivalBy, predictedAt: pick.at, madeAt: pick.t, leadMin: Math.round((ev.arrivalAt - pick.t) / MIN),
+    errMin, source: pick.src, forecasts: F.length,
+  };
+}
+
+// Gesamtbilanz über alle archivierten Gewitter
+export function forecastStats(events) {
+  const C = events.map((e) => e.forecastCheck).filter(Boolean);
+  const timed = C.filter((c) => c.errMin != null);
+  const mae = timed.length ? Math.round(timed.reduce((a, c) => a + Math.abs(c.errMin), 0) / timed.length) : null;
+  const bias = timed.length ? Math.round(timed.reduce((a, c) => a + c.errMin, 0) / timed.length) : null;
+  return {
+    n: C.length, timed: timed.length, hits: C.filter((c) => c.result === 'Treffer').length,
+    missed: C.filter((c) => c.result === 'ohne Vorwarnung').length, passed: C.filter((c) => c.result === 'vorbeigezogen').length,
+    mae, bias, leadAvg: timed.length ? Math.round(timed.reduce((a, c) => a + c.leadMin, 0) / timed.length) : null,
   };
 }
 

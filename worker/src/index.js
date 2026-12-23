@@ -46,14 +46,21 @@ async function deliver(env, m) {
   const vapid = await getVapid(env);
   const subject = env.APP_URL || (await dbGet(env, 'push_origin', null)) || 'https://stormtrace.invalid';
   const payload = { title: m.title, body: m.message || '', priority: m.priority || 3, tag: m.tag || m.kind || null, t: Date.now() };
-  const dead = [];
+  const dead = [], now = Date.now();
   await Promise.all(subs.map(async (sub) => {
     try {
       const st = await sendWebPush(sub, payload, vapid, subject, { urgency: urgencyFor(m.priority || 3), ttl: (m.priority || 3) >= 4 ? 1800 : 6 * 3600, topic: m.tag || m.kind });
-      if (st === 404 || st === 410) dead.push(sub.endpoint); else if (st >= 200 && st < 300) out.push++; else out.failed++;
-    } catch { out.failed++; }
+      if (st === 404 || st === 410) dead.push(sub.endpoint);
+      else if (st >= 200 && st < 300) { out.push++; sub.lastOk = now; } else { out.failed++; sub.lastFail = now; sub.lastStatus = st; }
+    } catch { out.failed++; sub.lastFail = now; }
   }));
-  if (dead.length) await dbPut(env, 'push_subs', subs.filter((x) => !dead.includes(x.endpoint)));
+  // Gesundheitsdaten je Gerät merken; abgelaufene Abos (404/410) entfernen und vermerken,
+  // damit die App beim nächsten Öffnen „Push ist aus“ anzeigen und neu registrieren kann
+  await dbPut(env, 'push_subs', subs.filter((x) => !dead.includes(x.endpoint)));
+  if (dead.length) {
+    const removed = (await dbGet(env, 'push_removed', [])).concat(subs.filter((x) => dead.includes(x.endpoint)).map((x) => ({ endpoint: x.endpoint, name: x.name, at: now })));
+    await dbPut(env, 'push_removed', removed.slice(-10));
+  }
   return out;
 }
 
@@ -126,12 +133,6 @@ async function pipeline(env, { newSample = null, fetchStation = true } = {}) {
     try {
       const raw = await fetchEcowitt(env);
       samples.push(normalizeApiV3(raw, now));
-      // Übersicht der gelieferten Sensorgruppen/Felder (ohne Messwerte) – zeigt, welche Sensoren die Station hat
-      const prevShape = await dbGet(env, 'ecowitt_shape', null);
-      if (raw?.data && (!prevShape || now - prevShape.t > 60 * MIN)) {
-        const shape = Object.fromEntries(Object.entries(raw.data).map(([g, v]) => [g, v && typeof v === 'object' ? Object.keys(v) : typeof v]));
-        await dbPut(env, 'ecowitt_shape', { t: now, shape, lightning: raw.data.lightning ?? null });
-      }
     } catch (e) { errors.push(String(e.message || e)); }
   }
   samples = samples.filter((s) => s.t >= now - KEEP_MIN * MIN).sort((a, b) => a.t - b.t);
@@ -292,7 +293,14 @@ export default {
         await dbPut(env, 'push_subs', subs);
         return json({ ok: true, devices: subs.length });
       }
-      if (p === '/api/push/devices') return json({ devices: (await dbGet(env, 'push_subs', [])).map((x) => ({ name: x.name, added: x.added, host: new URL(x.endpoint).host })) });
+      if (p === '/api/push/devices') return json({ devices: (await dbGet(env, 'push_subs', [])).map((x) => ({ name: x.name, added: x.added, host: new URL(x.endpoint).host, lastOk: x.lastOk ?? null, lastFail: x.lastFail ?? null })) });
+      if (p === '/api/push/check' && req.method === 'POST') {
+        // Ist genau dieses Gerät beim Server registriert? (für den Lebenszeichen-Check der App)
+        const b = await req.json().catch(() => null);
+        const sub = (await dbGet(env, 'push_subs', [])).find((x) => x.endpoint === b?.endpoint);
+        const gone = (await dbGet(env, 'push_removed', [])).find((x) => x.endpoint === b?.endpoint);
+        return json({ registered: !!sub, lastOk: sub?.lastOk ?? null, lastFail: sub?.lastFail ?? null, removedAt: gone?.at ?? null });
+      }
       if (p === '/api/records') return json(await dbGet(env, 'records', { since: null, values: {} }));
       if (p === '/api/history') return json({ samples: await dbGet(env, 'samples', []), log: await dbGet(env, 'log', []) });
       if (p === '/api/radar') {
