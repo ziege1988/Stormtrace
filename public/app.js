@@ -291,6 +291,7 @@ const kmToLatLng = (h, dx, dy) => [h.lat + dy / 111.32, h.lon + dx / (111.32 * M
 
 function initMap(h) {
   map = L.map('map', { zoomControl: false, attributionControl: true, dragging: false, touchZoom: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, zoomSnap: 0, tap: false, inertia: false });
+  map.attributionControl.setPosition('topright');
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 13, className: 'basemap-dark', attribution: '© OpenStreetMap · DWD' }).addTo(map);
   map.attributionControl.setPrefix(false);
   fitRange();
@@ -441,10 +442,10 @@ function drawHud() {
       (dw ? `<div class="w2">${dw.pre ? 'DWD-Vorabinfo' : 'DWD'}: ${esc(eventName(dw))} · ${esc(timingText(dw, Date.now(), 'Europe/Berlin').replace(/ \(.*\)$/, ''))}</div>` : '');
   }
   const f = state.grid?.frames[frameIdx], fc = f && f.t > s.updated + 2.5 * MIN;
-  $('hud-tl').innerHTML = `RADAR ${f ? hm(f.t) : '–'}<br>${f ? (fc ? `<span class="fc">Prognose<br>+${Math.round((f.t - s.updated) / MIN)}&nbsp;min</span>` : 'Messung') : 'kein Radar'}`;
+  $('hud-tl').innerHTML = `RADAR ${f ? hm(f.t) : '–'}<br>${f ? (fc ? `<span class="fc">Prognose +${Math.round((f.t - s.updated) / MIN)}&nbsp;min</span>` : 'Messung') : 'kein Radar'}`;
   $('hud-bl').innerHTML = `Station<br>${L0.active ? `<span class="${d <= 10 ? 'hot' : 'warm'}">⚡ ${d} km · ${fx(L0.ratePerMin)}/min</span>` : '⚡ keine'}<br>Böe ${fi(st.gustKmh)} km/h ${st.windDirName || ''}`;
   const sc = state.radarView?.cells?.find((c) => c.storm), m = sc?.motion, eta = s.eta && s.eta.minutes <= 180 ? s.eta : null;
-  $('hud-br').innerHTML = sc ? `${sc.lightning ? '⚡ ' : ''}Zelle ${sc.distKm} km ${compassDe(sc.bearing)}<br>${m ? `→ ${compassDe(m.dirToDeg)} ${m.speedKmh} km/h${m.estimated ? ' ~' : ''}` : 'Zug unbekannt'}${sc.rotation?.level ? `<br><span class="warn">Rotation ${sc.rotation.label}</span>` : ''}${eta ? `<br><span class="big">in ${eta.minutes}&nbsp;min</span><br>Ankunft ${hm(Date.now() + eta.minutes * MIN)}` : ''}` : 'keine Zelle ≥ 20 mm/h';
+  $('hud-br').innerHTML = sc ? `${sc.lightning ? '⚡ ' : ''}Zelle ${sc.distKm} km ${compassDe(sc.bearing)}<br>${m ? `→ ${compassDe(m.dirToDeg)} ${m.speedKmh} km/h${m.estimated ? ' ~' : ''}` : 'Zug unbekannt'}${sc.rotation?.level ? ` · <span class="warn">Rotation</span>` : ''}${eta ? `<br><span class="big">in ${eta.minutes}&nbsp;min</span> · ${hm(Date.now() + eta.minutes * MIN)}` : ''}` : 'keine Zelle ≥ 20 mm/h';
 }
 
 function showFrame(i) {
