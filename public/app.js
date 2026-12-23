@@ -391,7 +391,7 @@ function drawScope() {
         for (const min of [15, 30, 45, 60]) {
           const A = at(min, -1), B = at(min, 1), rr = Math.hypot(...ctr(min).map((v, k) => v - [x, y][k]));
           o += `<path d="M${pt(A)} A${rr} ${rr} 0 0 1 ${pt(B)}" fill="none" stroke="#fff" stroke-opacity="${c.storm ? 0.55 - min / 300 : 0.25}" stroke-width="1" stroke-dasharray="${min % 30 ? '2 3' : ''}"/>`;
-          if (c.storm && !tiny && min % 30 === 0) { const [lx, ly] = B; const t = hm(s.updated + min * MIN); o += `<g transform="translate(${lx + 4},${ly - 2})"><rect x="0" y="-9" width="${t.length * 6.2 + 8}" height="13" rx="6.5" fill="#05090c" fill-opacity=".8" stroke="#fff" stroke-opacity=".35"/><text x="4" y="1" class="sc-t" fill="#fff">${t}</text></g>`; }
+          // Uhrzeit-Plaketten entfallen: Ankunftszeit steht unter dem Radar
         }
         // Chevrons (Variante B): drei verblassende Winkel in Zugrichtung
         const [qx, qy] = P(c.e + ux, c.n + uy), sx = (qx - x) / Math.hypot(qx - x, qy - y), sy = (qy - y) / Math.hypot(qx - x, qy - y), nx = -sy, ny = sx;
@@ -441,10 +441,10 @@ function drawHud() {
       (dw ? `<div class="w2">${dw.pre ? 'DWD-Vorabinfo' : 'DWD'}: ${esc(eventName(dw))} · ${esc(timingText(dw, Date.now(), 'Europe/Berlin').replace(/ \(.*\)$/, ''))}</div>` : '');
   }
   const f = state.grid?.frames[frameIdx], fc = f && f.t > s.updated + 2.5 * MIN;
-  $('hud-tl').innerHTML = `RADOLAN · ${f ? hm(f.t) : '–'}<br>${f ? (fc ? `<span class="fc">PROGNOSE +${Math.round((f.t - s.updated) / MIN)}′</span>` : 'MESSUNG') : 'kein Radar'}`;
-  $('hud-bl').innerHTML = `STATION<br>${L0.active ? `<span class="${d <= 10 ? 'hot' : 'warm'}">⚡ ${d} km · ${fx(L0.ratePerMin)}/min</span>` : '⚡ keine'}<br>Böe ${fi(st.gustKmh)} km/h ${st.windDirName || ''}`;
+  $('hud-tl').innerHTML = `RADAR ${f ? hm(f.t) : '–'}<br>${f ? (fc ? `<span class="fc">Prognose<br>+${Math.round((f.t - s.updated) / MIN)}&nbsp;min</span>` : 'Messung') : 'kein Radar'}`;
+  $('hud-bl').innerHTML = `Station<br>${L0.active ? `<span class="${d <= 10 ? 'hot' : 'warm'}">⚡ ${d} km · ${fx(L0.ratePerMin)}/min</span>` : '⚡ keine'}<br>Böe ${fi(st.gustKmh)} km/h ${st.windDirName || ''}`;
   const sc = state.radarView?.cells?.find((c) => c.storm), m = sc?.motion, eta = s.eta && s.eta.minutes <= 180 ? s.eta : null;
-  $('hud-br').innerHTML = sc ? `${sc.lightning ? '⚡ ' : ''}ZELLE ${sc.distKm} km ${compassDe(sc.bearing)}<br>${m ? `→ ${compassDe(m.dirToDeg)} ${m.speedKmh} km/h${m.estimated ? ' ~' : ''}` : 'Zug unbekannt'}${sc.rotation?.level ? `<br><span class="warn">ROTATION ${sc.rotation.label.toUpperCase()}</span>` : ''}${eta ? `<br><span class="big">ETA ${eta.minutes}′</span>` : ''}` : 'keine Zelle ≥ 20 mm/h';
+  $('hud-br').innerHTML = sc ? `${sc.lightning ? '⚡ ' : ''}Zelle ${sc.distKm} km ${compassDe(sc.bearing)}<br>${m ? `→ ${compassDe(m.dirToDeg)} ${m.speedKmh} km/h${m.estimated ? ' ~' : ''}` : 'Zug unbekannt'}${sc.rotation?.level ? `<br><span class="warn">Rotation ${sc.rotation.label}</span>` : ''}${eta ? `<br><span class="big">in ${eta.minutes}&nbsp;min</span><br>Ankunft ${hm(Date.now() + eta.minutes * MIN)}` : ''}` : 'keine Zelle ≥ 20 mm/h';
 }
 
 function showFrame(i) {
@@ -464,7 +464,7 @@ function showFrame(i) {
   if (!overlay) overlay = L.imageOverlay(url, [sw, ne], { opacity: 0.9 }).addTo(map);
   else { overlay.setUrl(url); overlay.setBounds(L.latLngBounds(sw, ne)); }
   const fc = f.t > s.updated + 2.5 * MIN, lbl = $('frame-label');
-  lbl.textContent = `${hm(f.t)} ${fc ? `+${Math.round((f.t - s.updated) / MIN)}′` : 'MESSUNG'}`;
+  lbl.textContent = `${hm(f.t)} ${fc ? `+${Math.round((f.t - s.updated) / MIN)} min` : 'Messung'}`;
   lbl.classList.toggle('fc', fc);
   drawHud();
 }
