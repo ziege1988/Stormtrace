@@ -483,11 +483,24 @@ function drawRadar() {
   $('legend').innerHTML = RADAR_SCALE.map(([t, c]) => `<span><i style="background:rgba(${c[0]},${c[1]},${c[2]},${c[3] / 255})"></i>${String(t).replace('.', ',')}</span>`).join('') + '<span style="width:auto;margin-left:4px">mm/h</span>';
 }
 $('slider').addEventListener('input', (e) => { stopPlay(); showFrame(+e.target.value); });
-function stopPlay() { if (playing) { clearInterval(playing); playing = null; $('btn-play').textContent = '▶'; } }
+function stopPlay() { if (playing) { clearTimeout(playing); playing = null; $('btn-play').textContent = '▶'; } }
+// Index des letzten gemessenen Bildes („jetzt“); danach folgen Prognosebilder
+function nowFrameIdx() {
+  const s = state.status, fr = state.grid?.frames || []; let last = 0;
+  fr.forEach((f, i) => { if (f.t <= (s?.updated ?? 0) + 2.5 * MIN) last = i; });
+  return last;
+}
 function startPlay() {
   if (playing) return;
   $('btn-play').textContent = '❚❚';
-  playing = setInterval(() => showFrame((frameIdx + 1) % (state.grid?.frames.length || 1)), 400);
+  const step = () => {
+    const n = state.grid?.frames.length || 1;
+    showFrame((frameIdx + 1) % n);
+    // Am „Jetzt“-Bild und am Ende der Prognose kurz innehalten
+    const hold = frameIdx === nowFrameIdx() ? 1500 : frameIdx === n - 1 ? 900 : 400;
+    playing = setTimeout(step, hold);
+  };
+  playing = setTimeout(step, 400);
 }
 $('btn-play').addEventListener('click', () => (playing ? stopPlay() : startPlay()));
 

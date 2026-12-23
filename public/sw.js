@@ -1,5 +1,5 @@
 // Service Worker: App-Hülle offline verfügbar, Daten immer frisch aus dem Netz.
-const CACHE = 'stormtrace-v13';
+const CACHE = 'stormtrace-v14';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest', 'icon.svg',
   'shared/analysis.js', 'shared/env.js', 'shared/radar-core.js', 'shared/demo.js', 'shared/archive.js', 'shared/storm.js', 'shared/records.js', 'shared/summary.js', 'shared/dwd.js', 'shared/windtext.js', 'shared/parcel.js'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
