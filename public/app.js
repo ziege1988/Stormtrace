@@ -478,15 +478,18 @@ function drawRadar() {
   $('slider').max = String(grid.frames.length - 1);
   let last = 0; grid.frames.forEach((f, i) => { if (f.t <= s.updated + 2.5 * MIN) last = i; });
   if (!playing) showFrame(last);
+  // Beim Start der App läuft die Radar-Animation automatisch (nicht im Mac-Widget)
+  if (!WIDGET && !drawRadar.autoStarted && grid.frames.length > 1) { drawRadar.autoStarted = true; startPlay(); }
   $('legend').innerHTML = RADAR_SCALE.map(([t, c]) => `<span><i style="background:rgba(${c[0]},${c[1]},${c[2]},${c[3] / 255})"></i>${String(t).replace('.', ',')}</span>`).join('') + '<span style="width:auto;margin-left:4px">mm/h</span>';
 }
 $('slider').addEventListener('input', (e) => { stopPlay(); showFrame(+e.target.value); });
 function stopPlay() { if (playing) { clearInterval(playing); playing = null; $('btn-play').textContent = '▶'; } }
-$('btn-play').addEventListener('click', () => {
-  if (playing) return stopPlay();
+function startPlay() {
+  if (playing) return;
   $('btn-play').textContent = '❚❚';
   playing = setInterval(() => showFrame((frameIdx + 1) % (state.grid?.frames.length || 1)), 400);
-});
+}
+$('btn-play').addEventListener('click', () => (playing ? stopPlay() : startPlay()));
 
 // ============================================================ HÖHENWINDE (geschichtet, Windfahnen + Zahlen)
 let wpHour = 0;
