@@ -39,7 +39,7 @@ schickt Warnungen mit passender Priorität aufs Handy und auf den Mac.
 | Reiter | Inhalt |
 |---|---|
 | **Live** | Von oben nach unten: **Sonar-Radar** · **Zusammenfassende Warnung** in Worten mit Verhaltenshinweisen (auch Text der Push-Meldungen) · (Wohnort in der Mitte, 25/50/100 km, Peilung, umlaufender Sweep, DWD-Radar mit Nowcast +2 h, Blitzring der Station, Zugkorridore mit Zeitbögen, Uhrzeiten und Chevrons ›››, vergangene Positionen, Rotationsring; keine Beschriftungen im Bild) · **Höhenwinde** geschichtet mit Windfahnen, Richtung, kn/km/h, Temperatur (jetzt/+3/+6/+9 h) · **Aktuell** (6 Stationswerte) · **Ankunft in … min** mit erwarteten Böen, Hagel, Regen, Blitzrate, Rotation · **Stormchaser-Parameter** (CAPE, LI, CIN, Lapse Rate, Bulk Shear, SRH, SCP, STP, SHIP, LCL …) · **Rekorde am Wohnort** (8 Kacheln, neue Rekorde überschreiben die alten) · ausklappbar: Meteogramm, Bewertung, Meldungen, Zelltabelle |
-| **Profil** | Zeit-Höhen-Schnitt, Hodograph, Scherung 0–1/0–3/0–6 km, Helizität (SRH), Bunkers-Zugbahn, Zeit-Höhen-Schnitt der Windfahnen 10 m bis 250 hPa, Vertikalprofil |
+| **Atmosphäre** | Zeit-Höhen-Schnitt, Wind-Kompass (Hodograph mit Erklärung in Worten), Scherung 0–1/0–3/0–6 km, Helizität (SRH), Bunkers-Zugbahn, Zeit-Höhen-Schnitt der Windfahnen 10 m bis 250 hPa, Vertikalprofil |
 | **Archiv** | Automatisch aufgezeichnete Gewitter (ab Stufe 3) mit Kennwerten, Verlauf, Radar-Clip; gemessene Hagelgröße, Schäden und Notizen lassen sich nachtragen; Export als JSON/PNG |
 
 ## So rechnet Stormtrace
@@ -148,7 +148,7 @@ Prüfen:
 * **iPhone und Mac-Schreibtisch:** App *Scriptable* installieren, Inhalt von `widgets/scriptable/Stormtrace.js` einfügen, Adresse und Token eintragen.
   Ab macOS 14 lässt sich das iPhone-Widget über „Widgets bearbeiten“ auch auf den Mac-Schreibtisch legen.
 * **Mac-Menüleiste:** [SwiftBar](https://swiftbar.app) installieren und `widgets/swiftbar/stormtrace.1m.sh` in den Plugin-Ordner legen.
-* **Mac-Desktop (Alternative):** [Übersicht](https://tracesof.net/uebersicht/) mit `widgets/uebersicht/stormtrace.jsx`.
+* **Mac-Schreibtisch:** [Übersicht](https://tracesof.net/uebersicht/) mit `widgets/uebersicht/stormtrace-radar-klein.jsx`, `-mittel.jsx` oder `-gross.jsx`: rundes Radar mit Warnzeile, Klick öffnet die App.
 
 ### 6. Optional: schnellere Daten per Direkt-Upload
 Über die Cloud-API kommen neue Stationswerte etwa im Minutentakt an. Beim Direkt-Upload schickt die Station selbst

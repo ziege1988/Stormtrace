@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>Stormtrace</title>
   <meta name="theme-color" content="#0a0e14">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -26,7 +26,7 @@
   </header>
   <nav class="tabs" id="tabs">
     <button data-tab="live" class="on">Live</button>
-    <button data-tab="profil">Profil</button>
+    <button data-tab="profil">Atmosphäre</button>
     <button data-tab="archiv">Archiv</button>
   </nav>
   <div id="demo-banner" class="note" hidden>DEMO · simuliertes Gewitter (Zug aus WSW, 41 km/h). Server unter ⚙ verbinden.</div>
@@ -73,6 +73,7 @@
         <div class="panel warnbox" id="warnbox"></div>
         <div class="panel">
           <div class="ph">Höhenwinde <span class="ph-r" id="wp-src">Modell · Open-Meteo</span></div>
+          <div class="wp-sum" id="wp-sum"></div>
           <div class="seg mono" id="wp-hours"></div>
           <div id="windprof"></div>
           <div class="chips mono" id="wp-chips"></div>
@@ -111,7 +112,7 @@
       </details>
     </section>
 
-    <!-- ======================= PROFIL ======================= -->
+    <!-- ======================= ATMOSPHÄRE ======================= -->
     <section id="tab-profil" class="tab">
       <div class="panel">
         <div class="ph">Höhenwind · Zeit-Höhen-Schnitt <span class="ph-r">Windfahnen in kn · Farbe = Geschwindigkeit</span></div>
@@ -119,8 +120,9 @@
       </div>
       <div class="two">
         <div class="panel">
-          <div class="ph">Hodograph <span class="ph-r" id="hodo-time">–</span></div>
+          <div class="ph">Wind-Kompass <span class="ph-r" id="hodo-time">–</span></div>
           <div id="hodo"></div>
+          <div class="hodo-txt" id="hodo-txt"></div>
         </div>
         <div class="panel">
           <div class="ph">Vertikalprofil jetzt</div>

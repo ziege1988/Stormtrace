@@ -71,3 +71,19 @@ test('Rekorde: Gewitter-Kennwerte überschreiben nur bei neuem Höchstwert', () 
   assert.equal(r.values.stormStrikes.v, 200); assert.equal(r.values.stormStrikes.id, 'a');
   assert.equal(r.values.stormRain.v, 30); assert.equal(r.values.hail.v, 2.5);
 });
+
+test('Höhenwinde in Worten', async () => {
+  const { windSummary } = await import('../../public/shared/windtext.js');
+  const { kinematics } = await import('../../public/shared/env.js');
+  const mk = (z, dir, kmh) => ({ z, dir, spd: kmh / 3.6 });
+  const strong = [mk(10, 135, 15), mk(800, 180, 40), mk(1500, 200, 50), mk(3000, 230, 70), mk(5500, 250, 90), mk(6500, 255, 100), mk(9000, 260, 120)];
+  const w = windSummary(strong, kinematics(strong), 1500);
+  assert.match(w.lead, /^Am Boden Südost 15 km\/h/);
+  assert.equal(w.points.find((p) => p.k === 'Scherung').v, 'stark');
+  assert.equal(w.points.find((p) => p.k === 'Drehung').v, 'rechtsdrehend');
+  assert.match(w.points.find((p) => p.k === 'Zugrichtung').t, /nach Nord/);
+  const calm = [mk(10, 270, 8), mk(1500, 270, 15), mk(3000, 270, 18), mk(5500, 270, 22), mk(6500, 270, 24), mk(9000, 270, 30)];
+  const c = windSummary(calm, kinematics(calm), 20);
+  assert.equal(c.points.find((p) => p.k === 'Scherung').v, 'gering');
+  assert.match(c.note, /Energie/);
+});

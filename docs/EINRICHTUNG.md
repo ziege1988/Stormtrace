@@ -227,7 +227,7 @@ Nichts davon ist nötig, damit Stormtrace funktioniert. Sag Bescheid, dann führ
 **Am Mac (Safari, ab macOS Sonoma):**
 - **Als App ins Dock:** App-Adresse öffnen → Menü **Ablage → „Zum Dock hinzufügen“**.
 - **Push am Mac:** die Dock-App öffnen → ⚙ → **„Push auf diesem Gerät aktivieren“**.
-- **Rundes Radar-Widget auf dem Schreibtisch:** mit dem kostenlosen Programm [Übersicht](https://tracesof.net/uebersicht/) und der Datei [`widgets/uebersicht/stormtrace-radar.jsx`](../widgets/uebersicht/stormtrace-radar.jsx). Ein Klick auf das Radar öffnet die App.
+- **Rundes Radar-Widget auf dem Schreibtisch:** mit dem kostenlosen Programm [Übersicht](https://tracesof.net/uebersicht/) in drei Größen: [klein](../widgets/uebersicht/stormtrace-radar-klein.jsx), [mittel](../widgets/uebersicht/stormtrace-radar-mittel.jsx), [groß](../widgets/uebersicht/stormtrace-radar-gross.jsx). Es zeigt nur das Radar und die aktuelle Warnung. Ein Klick darauf öffnet die App.
 
 **iPhone-Widget (Home- und Sperrbildschirm):** mit der App **Scriptable** und [`widgets/scriptable/Stormtrace.js`](../widgets/scriptable/Stormtrace.js).
 

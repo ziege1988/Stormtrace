@@ -1,3 +1,4 @@
+import { windSummary } from './shared/windtext.js';
 import { eventName, timingText } from './shared/dwd.js';
 import { analyze, LEVELS } from './shared/analysis.js';
 import { compassDe, buildProfiles, kinematics, windVector } from './shared/env.js';
@@ -13,6 +14,11 @@ const MIN = 60000;
 // Widget-Modus (?widget=1): nur das Sonar-Radar, z. B. als Mac-Schreibtisch-Widget (Übersicht). token/range/sweep per URL
 const QS = new URLSearchParams(location.search);
 const WIDGET = QS.has('widget');
+// Kein Zoomen wie in einer echten App (Pinch und Doppeltipp)
+for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+let lastTap = 0;
+document.addEventListener('touchend', (e) => { const t = Date.now(); if (t - lastTap < 300 && !e.target.closest('input,select,textarea,button')) e.preventDefault(); lastTap = t; }, { passive: false });
 if (WIDGET) document.documentElement.classList.add('widget');
 const cfg = {
   get base() { return (QS.get('base') || localStorage.getItem('st.base') || '').replace(/\/$/, ''); },
@@ -297,6 +303,7 @@ let blips = [];
 function drawScope() {
   const s = state.status, svg = $('scope'); if (!s?.home || !map) return;
   const W = $('sonar').clientWidth, H = $('sonar').clientHeight; if (!W) return;
+  const tiny = W < 300; // kleines Widget: nur das Nötigste beschriften
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   const [cx, cy] = P(0, 0), Rpx = Math.abs(P(0, range)[1] - cy), kpx = Rpx / range;
   const G = '#3dffa0';
@@ -311,14 +318,14 @@ function drawScope() {
   for (let km = step; km <= range + 0.1; km += step) {
     const r = km * kpx, last = km >= range - 0.1;
     o += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${G}" stroke-opacity="${last ? 0.75 : 0.28}" stroke-width="${last ? 1.5 : 1}"/>`;
-    o += `<text x="${cx + r * 0.707 + 3}" y="${cy - r * 0.707 - 3}" class="sc-t" fill="${G}" fill-opacity=".8">${km}</text>`;
+    if (!tiny) o += `<text x="${cx + r * 0.707 + 3}" y="${cy - r * 0.707 - 3}" class="sc-t" fill="${G}" fill-opacity=".8">${km}</text>`;
   }
   // Fadenkreuz und Peilstriche
   for (const a of [0, 45, 90, 135]) { const r = (a * Math.PI) / 180, dx = Math.sin(r) * Rpx, dy = Math.cos(r) * Rpx; o += `<line x1="${cx - dx}" y1="${cy + dy}" x2="${cx + dx}" y2="${cy - dy}" stroke="${G}" stroke-opacity="${a % 90 ? 0.1 : 0.2}"/>`; }
   for (let a = 0; a < 360; a += 5) {
     const r = (a * Math.PI) / 180, l = a % 30 === 0 ? 10 : a % 10 === 0 ? 6 : 3, sx = Math.sin(r), sy = -Math.cos(r);
     o += `<line x1="${cx + sx * Rpx}" y1="${cy + sy * Rpx}" x2="${cx + sx * (Rpx - l)}" y2="${cy + sy * (Rpx - l)}" stroke="${G}" stroke-opacity=".8"/>`;
-    if (a % 30 === 0) {
+    if (a % (tiny ? 90 : 30) === 0) {
       const lab = { 0: 'N', 90: 'O', 180: 'S', 270: 'W' }[a] ?? String(a).padStart(3, '0');
       o += `<text x="${cx + sx * (Rpx - 20)}" y="${cy + sy * (Rpx - 20) + 3.5}" text-anchor="middle" class="sc-t${a % 90 ? '' : ' sc-c'}" fill="${G}">${lab}</text>`;
     }
@@ -363,7 +370,7 @@ function drawScope() {
         for (const min of [15, 30, 45, 60]) {
           const A = at(min, -1), B = at(min, 1), rr = Math.hypot(...ctr(min).map((v, k) => v - [x, y][k]));
           o += `<path d="M${pt(A)} A${rr} ${rr} 0 0 1 ${pt(B)}" fill="none" stroke="#fff" stroke-opacity="${c.storm ? 0.55 - min / 300 : 0.25}" stroke-width="1" stroke-dasharray="${min % 30 ? '2 3' : ''}"/>`;
-          if (c.storm && min % 30 === 0) { const [lx, ly] = B; const t = hm(s.updated + min * MIN); o += `<g transform="translate(${lx + 4},${ly - 2})"><rect x="0" y="-9" width="${t.length * 6.2 + 8}" height="13" rx="6.5" fill="#05090c" fill-opacity=".8" stroke="#fff" stroke-opacity=".35"/><text x="4" y="1" class="sc-t" fill="#fff">${t}</text></g>`; }
+          if (c.storm && !tiny && min % 30 === 0) { const [lx, ly] = B; const t = hm(s.updated + min * MIN); o += `<g transform="translate(${lx + 4},${ly - 2})"><rect x="0" y="-9" width="${t.length * 6.2 + 8}" height="13" rx="6.5" fill="#05090c" fill-opacity=".8" stroke="#fff" stroke-opacity=".35"/><text x="4" y="1" class="sc-t" fill="#fff">${t}</text></g>`; }
         }
         // Chevrons (Variante B): drei verblassende Winkel in Zugrichtung
         const [qx, qy] = P(c.e + ux, c.n + uy), sx = (qx - x) / Math.hypot(qx - x, qy - y), sy = (qy - y) / Math.hypot(qx - x, qy - y), nx = -sy, ny = sx;
@@ -407,7 +414,10 @@ function drawHud() {
   const s = state.status, L0 = s.lightning, st = s.station, d = L0.nearest10Km ?? L0.nearestKm;
   if (WIDGET) {
     const e2 = s.eta && s.eta.minutes <= 180 ? s.eta : null;
-    $('wline').innerHTML = `<span class="sb-lv mono" style="background:${s.color}">L${s.level}</span> <b>${esc(s.levelName)}</b> · ${L0.active ? `⚡ ${d} km · ${fx(L0.ratePerMin)}/min` : '⚡ –'}${e2 ? ` · <b>ETA ${e2.minutes}′</b>` : ''} · Böe ${fi(st.gustKmh)} · ${hm(s.updated)}`;
+    const dw = (s.alerts || [])[0];
+    const narrow = innerWidth < 300;
+    $('wline').innerHTML = `<div class="w1"><span class="sb-lv mono" style="background:${s.color}">${s.level}</span> <b>${esc(narrow ? s.levelName : s.summary?.title || s.levelName)}</b>${e2 ? ` · <b class="eta">${narrow ? `${e2.minutes}′` : `in ${e2.minutes} min`}</b>` : L0.active ? ` · ⚡ ${d} km` : ''}</div>` +
+      (dw ? `<div class="w2">${dw.pre ? 'DWD-Vorabinfo' : 'DWD'}: ${esc(eventName(dw))} · ${esc(timingText(dw, Date.now(), 'Europe/Berlin').replace(/ \(.*\)$/, ''))}</div>` : '');
   }
   const f = state.grid?.frames[frameIdx], fc = f && f.t > s.updated + 2.5 * MIN;
   $('hud-tl').innerHTML = `RADOLAN · ${f ? hm(f.t) : '–'}<br>${f ? (fc ? `<span class="fc">PROGNOSE +${Math.round((f.t - s.updated) / MIN)}′</span>` : 'MESSUNG') : 'kein Radar'}`;
@@ -478,6 +488,7 @@ function renderWindProfile() {
   $('wp-hours').innerHTML = opts.map((i) => `<button data-h="${i}" class="${i === wpHour ? 'on' : ''}">${i ? `+${i} h` : 'jetzt'} <span style="color:var(--dim)">${profs[i].time.slice(11, 16)}</span></button>`).join('');
   $('wp-hours').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { wpHour = +b.dataset.h; renderWindProfile(); }));
   const pr = profs[wpHour], k = kinematics(pr.levels);
+  renderWindText($('wp-sum'), pr, k, e, true);
   const lv = [...pr.levels].reverse(); // oben zuerst
   const W = 380, rowH = 36, top = 18, H = top + lv.length * rowH + 4, x0 = 64;
   const maxKmh = Math.max(100, Math.ceil(Math.max(...lv.map((l) => l.spd * 3.6)) / 50) * 50);
@@ -516,6 +527,21 @@ function renderWindProfile() {
     `<span><b>${esc(k.rating)}</b></span>`,
   ].join('');
   $('wp-src').textContent = `${pr.time.replace('T', ' ')} · Open-Meteo`;
+}
+
+// Kurz erklärt, was die Höhenwinde für Gewitter bedeuten
+function renderWindText(el, pr, k, e, compact) {
+  const w = windSummary(pr.levels, k, e?.capeMax12 ?? null);
+  if (!w) { el.innerHTML = ''; return; }
+  const col = ['var(--dim)', '#66bb6a', '#e8b33a', '#ef5350'];
+  const main = w.points.filter((p) => p.k === 'Scherung' || p.k === 'Drehung').sort((x, y) => y.lvl - x.lvl)[0];
+  const zug = w.points.find((p) => p.k === 'Zugrichtung');
+  const meaning = (t) => t.split('. ').slice(1).join('. ') || t;
+  el.innerHTML = `<p>${esc(w.lead)}</p>` + (compact
+    ? `<div class="wt-tags mono">${w.points.map((p) => `<span style="border-color:${col[p.lvl]}"><i>${esc(p.k)}</i> ${esc(p.v)}</span>`).join('')}</div>` +
+      `<p class="wt-p">${esc([main ? meaning(main.t) : '', zug ? zug.t.split('. ')[0] + '.' : ''].filter(Boolean).join(' '))}</p>`
+    : `<ul>${w.points.map((p) => `<li><b style="color:${col[p.lvl]}">${esc(p.k)}:</b> ${esc(p.t)}</li>`).join('')}</ul>`) +
+    (w.note ? `<p class="wt-note">${esc(w.note)}</p>` : '');
 }
 
 // ============================================================ REKORDE (kompakt, im Live-Reiter)
@@ -648,25 +674,44 @@ function renderProfile() {
   const e = state.status?.env, pr = e?.profiles?.[0], k = e?.kinematics;
   if (!pr) { $('hodo').innerHTML = '<p class="fn">Keine Profildaten (Open-Meteo nicht erreichbar).</p>'; $('levels').innerHTML = ''; return; }
   $('hodo-time').textContent = `${pr.time.replace('T', ' ')} · Ortszeit`;
-  // ---- Hodograph (SVG)
-  const S = 160, R = 140, maxV = 40, sc = R / maxV;
-  const P = (u, v) => [S + u * sc, S - v * sc];
-  let svg = `<svg viewBox="0 0 ${2 * S} ${2 * S}">`;
-  for (const r of [10, 20, 30, 40]) svg += `<circle cx="${S}" cy="${S}" r="${r * sc}" fill="none" stroke="#1e2734"/><text x="${S + r * sc * 0.71 + 2}" y="${S - r * sc * 0.71 - 2}" fill="#4b5565" font-size="9">${r}</text>`;
-  svg += `<line x1="${S - R}" y1="${S}" x2="${S + R}" y2="${S}" stroke="#2a3544"/><line x1="${S}" y1="${S - R}" x2="${S}" y2="${S + R}" stroke="#2a3544"/>`;
-  svg += `<text x="${2 * S - 4}" y="${S - 4}" fill="#4b5565" font-size="9" text-anchor="end">u m/s</text><text x="${S + 4}" y="12" fill="#4b5565" font-size="9">v</text>`;
-  const bands = [[0, 1, '#ff5252'], [1, 3, '#ffb300'], [3, 6, '#66bb6a'], [6, 9, '#42a5f5'], [9, 12, '#ab47bc']];
-  const top = pr.levels[pr.levels.length - 1].z;
-  for (const [a, b, col] of bands) {
-    let d = ''; for (let z = a * 1000; z <= Math.min(b * 1000, top); z += 100) { const w = uvAt(pr.levels, Math.max(10, z)); if (!w) break; const [x, y] = P(w.u, w.v); d += `${d ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`; }
-    if (d) svg += `<path d="${d}" fill="none" stroke="${col}" stroke-width="2.5" stroke-linecap="round"/>`;
+  // ---- Wind-Kompass: Pfeile zeigen, wohin der Wind in jeder Höhe weht (Länge = Stärke)
+  const S = 160;
+  const layers = [[10, 'Boden', '#9aa6b8'], [1000, '1 km', '#ff6b6b'], [3000, '3 km', '#ffb300'], [6000, '6 km', '#66bb6a'], [9000, '9 km', '#42a5f5']];
+  const ws = layers.map(([z]) => uvAt(pr.levels, z)).filter(Boolean), mw = k?.meanWind;
+  // Ausschnitt so wählen, dass alle Pfeile (und der Ursprung) die Fläche gut nutzen
+  const xs = [0, ...ws.map((w) => w.u), mw?.u ?? 0], ys = [0, ...ws.map((w) => w.v), mw?.v ?? 0];
+  const cu = (Math.min(...xs) + Math.max(...xs)) / 2, cv = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const half = Math.max(8, (Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) / 2) * 1.22 + 2);
+  const sc = (S - 16) / half, P = (u, v) => [S + (u - cu) * sc, S - (v - cv) * sc], [ox, oy] = P(0, 0);
+  let svg = `<svg viewBox="0 0 ${2 * S} ${2 * S}"><defs><clipPath id="kc"><rect x="0" y="0" width="${2 * S}" height="${2 * S}"/></clipPath>${layers.map(([, , c], i) => `<marker id="ka${i}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="${c}"/></marker>`).join('')}<marker id="kz" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#fff"/></marker></defs><g clip-path="url(#kc)">`;
+  const spanKmh = half * 3.6 * 2, step = spanKmh > 260 ? 50 : spanKmh > 120 ? 25 : 10;
+  const la = mw ? Math.atan2(mw.v, -mw.u) : Math.PI * 0.75; // Ringbeschriftung gegenüber der Zugrichtung
+  for (let r = step; r <= 400; r += step) {
+    const rp = (r / 3.6) * sc; if (rp > S * 3) break;
+    svg += `<circle cx="${ox.toFixed(1)}" cy="${oy.toFixed(1)}" r="${rp.toFixed(1)}" fill="none" stroke="#1e2734"/>`;
+    const tx = ox - Math.cos(la) * rp, ty = oy + Math.sin(la) * rp;
+    if (tx > 10 && tx < 2 * S - 30 && ty > 10 && ty < 2 * S - 6) svg += `<text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" fill="#4b5565" font-size="9" text-anchor="middle">${r} km/h</text>`;
   }
-  for (const km of [1, 3, 6, 9]) { const w = uvAt(pr.levels, km * 1000); if (w) { const [x, y] = P(w.u, w.v); svg += `<circle cx="${x}" cy="${y}" r="2.5" fill="#d3dae4"/><text x="${x + 4}" y="${y - 3}" fill="#d3dae4" font-size="9">${km}</text>`; } }
-  const mark = (m, lbl, col) => { if (!m) return; const [x, y] = P(m.u, m.v); svg += `<rect x="${x - 3}" y="${y - 3}" width="6" height="6" fill="none" stroke="${col}" stroke-width="1.5"/><text x="${x + 5}" y="${y + 3}" fill="${col}" font-size="9">${lbl}</text>`; };
-  mark(k?.bunkersRM, 'RM', '#e8b33a'); mark(k?.bunkersLM, 'LM', '#7c8797'); mark(k?.meanWind, 'MW', '#56c2e6');
-  if (k?.bunkersRM) { const [x, y] = P(k.bunkersRM.u, k.bunkersRM.v); const w0 = uvAt(pr.levels, 10); const [x0, y0] = P(w0.u, w0.v); svg += `<line x1="${x}" y1="${y}" x2="${x0}" y2="${y0}" stroke="#e8b33a" stroke-dasharray="2 3" stroke-width="1"/>`; }
-  svg += `<g font-size="9">${bands.map(([a, b, c], i) => `<rect x="6" y="${2 * S - 14 - i * 11}" width="8" height="3" fill="${c}"/><text x="18" y="${2 * S - 11 - i * 11}" fill="#7c8797">${a}–${b} km</text>`).join('')}</g>`;
+  svg += `<line x1="0" y1="${oy}" x2="${2 * S}" y2="${oy}" stroke="#1e2734" stroke-dasharray="2 4"/><line x1="${ox}" y1="0" x2="${ox}" y2="${2 * S}" stroke="#1e2734" stroke-dasharray="2 4"/></g>`;
+  svg += `<g font-size="10" fill="#7c8797" font-weight="700"><path d="M14 26 L19 12 L24 26 Z" fill="#7c8797"/><text x="19" y="38" text-anchor="middle">N</text></g>`;
+  // feine Verbindungslinie der Pfeilspitzen (klassischer Hodograph)
+  let d = ''; for (let z = 10; z <= 9000; z += 250) { const w = uvAt(pr.levels, z); if (!w) break; const [x, y] = P(w.u, w.v); d += `${d ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`; }
+  svg += `<path d="${d}" fill="none" stroke="#fff" stroke-opacity=".18" stroke-width="1.2" stroke-dasharray="3 3"/>`;
+  layers.forEach(([z, lbl, c], i) => {
+    const w = uvAt(pr.levels, z); if (!w) return; const [x, y] = P(w.u, w.v); if (Math.hypot(x - ox, y - oy) < 6) return;
+    svg += `<line x1="${ox}" y1="${oy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${c}" stroke-width="3" stroke-linecap="round" marker-end="url(#ka${i})"/>`;
+    const ang = Math.atan2(y - oy, x - ox); svg += `<text x="${(x + Math.cos(ang) * 15).toFixed(1)}" y="${(y + Math.sin(ang) * 15 + 3).toFixed(1)}" fill="${c}" font-size="10.5" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#0b0f15" stroke-width="3">${lbl}</text>`;
+  });
+  if (mw) {
+    const [x, y] = P(mw.u, mw.v), L = Math.hypot(x - ox, y - oy) || 1, nx = -(y - oy) / L, ny = (x - ox) / L;
+    const w3 = uvAt(pr.levels, 3000), side = w3 && ((w3.u - mw.u) * (0 - mw.v) - (w3.v - mw.v) * (0 - mw.u)) > 0 ? -1 : 1;
+    const lx = ox + (x - ox) * 0.55 + nx * 11 * side, ly = oy + (y - oy) * 0.55 + ny * 11 * side;
+    svg += `<line x1="${ox}" y1="${oy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#fff" stroke-width="2.4" stroke-dasharray="6 3" marker-end="url(#kz)"/><text x="${lx.toFixed(1)}" y="${(ly + 3).toFixed(1)}" fill="#fff" font-size="10" text-anchor="middle" paint-order="stroke" stroke="#0b0f15" stroke-width="3">Gewitterzug</text>`;
+  }
+  svg += `<circle cx="${ox}" cy="${oy}" r="3.5" fill="#d3dae4"/><text x="${ox}" y="${oy + 14}" fill="#7c8797" font-size="9" text-anchor="middle">du</text>`;
   $('hodo').innerHTML = svg + '</svg>';
+  renderWindText($('hodo-txt'), pr, k, e, false);
+  $('hodo-txt').insertAdjacentHTML('afterbegin', '<p class="fn">Jeder Pfeil zeigt, <b>wohin</b> der Wind in dieser Höhe weht. Je länger, desto stärker. Zeigen die Pfeile in verschiedene Richtungen oder sind sehr unterschiedlich lang, ändert sich der Wind mit der Höhe (Scherung). Das macht Gewitter langlebiger und kann sie rotieren lassen.</p>');
 
   // ---- Profiltabelle
   $('levels').innerHTML = `<thead><tr><th>Niveau</th><th>Höhe ü. G.</th><th>Richtung</th><th>km/h</th><th>kn</th><th>T °C</th></tr></thead><tbody>` +

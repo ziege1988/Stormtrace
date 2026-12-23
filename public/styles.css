@@ -257,7 +257,7 @@ details.more[open] summary::before { content: '▾ '; }
 .widget .live-top { display: block; }
 .widget .panel.flush { background: transparent; border: 0; }
 .widget .sonar { clip-path: circle(45.6% at 50% 50%); background: transparent; }
-.widget .wline { display: block; text-align: center; font-size: 11px; color: #cfe; text-shadow: 0 0 3px #000; padding: 2px 4px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.widget .wline { display: block; text-align: center; font-size: clamp(10px, 3.4vw, 13px); color: #cfe; text-shadow: 0 0 3px #000; padding: 2px 4px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .widget .wline .sb-lv { color: #fff; border-radius: 3px; padding: 0 4px; }
 .widget .tab.on { display: block; }
 .widget .sonar { width: 100vw; height: 100vw; aspect-ratio: auto; }
@@ -273,3 +273,26 @@ details.more[open] summary::before { content: '▾ '; }
 .warnbox li { font-size: 12.5px; padding-left: 16px; position: relative; color: #e9edf3; }
 .warnbox li::before { content: '›'; position: absolute; left: 3px; color: var(--lv); filter: brightness(1.6); font-weight: 700; }
 .warnbox .src { margin-top: 6px; font-size: 10px; color: var(--dim); }
+
+/* Kein Zoomen, keine Schrift-Autovergrößerung; Eingabefelder ≥ 16 px verhindern Fokus-Zoom auf iOS */
+html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+@media (pointer: coarse) { input:not([type=checkbox]):not([type=range]), textarea, select { font-size: 16px !important; } }
+
+/* Höhenwinde in Worten */
+.wp-sum { margin: -2px 0 8px; font-size: 12.5px; line-height: 1.45; color: #cfd6e0; }
+.wp-sum p { margin: 0 0 5px; }
+.wt-tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 5px; }
+.wt-tags span { border: 1px solid; border-left-width: 3px; border-radius: 4px; padding: 1px 6px; font-size: 10.5px; color: #e9edf3; }
+.wt-tags i { font-style: normal; color: var(--dim); }
+.wt-p { color: #aab4c2; font-size: 12px; }
+.wt-note { color: var(--dim); font-size: 11px; font-style: italic; }
+.hodo-txt { font-size: 12.5px; line-height: 1.5; }
+.hodo-txt ul { margin: 6px 0; padding-left: 16px; }
+.hodo-txt li { margin-bottom: 4px; }
+#hodo svg { max-width: 360px; display: block; margin: 0 auto; }
+
+/* Widget: Warnzeilen */
+.widget .wline .w1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.widget .wline .w2 { color: #ffd84a; font-size: .9em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.widget .wline .eta { color: #ff8a80; }
+@media (max-width: 250px) { .widget .wline .w2 { display: none; } }
