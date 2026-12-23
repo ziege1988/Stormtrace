@@ -189,13 +189,17 @@ function renderNow(s) {
       ? C6('Blitz', fi(near), 'km', `${fx(L0.ratePerMin)}/min · ${L0.trend}`, near <= 10 ? 'hot' : near <= 20 ? 'warm' : '')
       : C6('Letzter Blitz', st.lastStrikeKm != null ? fi(st.lastStrikeKm) : '–', st.lastStrikeKm != null ? 'km' : '', st.lastStrikeAt ? `${agoText(st.lastStrikeAt)}${st.strikesToday ? ` · heute ${st.strikesToday}` : ''}` : 'noch keiner erfasst'),
     C6('Böe', fi(st.gustKmh), 'km/h', `Ø ${fi(st.windKmh)} ${st.windDirName || ''} · 10′ max ${fi(st.gustMax10)}`, (st.gustMax10 ?? 0) >= 60 ? 'hot' : (st.gustMax10 ?? 0) >= 40 ? 'warm' : ''),
-    C6('Regen', fx(st.rainRate), 'mm/h', `heute ${fx(st.rainDaily)} mm`, (st.rainRate ?? 0) >= 25 ? 'hot' : (st.rainRate ?? 0) >= 10 ? 'warm' : ''),
-    C6('Temperatur', fx(st.tempC), '°C', st.tempDrop >= 1 ? `20′ −${fx(st.tempDrop)} K` : '20′ stabil', st.tempDrop >= 3 ? 'warm' : ''),
+    C6('Regen', fx(st.rainRate), 'mm/h', `${st.raining ? '<b>regnet</b> · ' : ''}1 h ${fx(st.rain1h)} · heute ${fx(st.rainDaily)} mm`, (st.rain1h ?? 0) >= 25 || (st.rainRate ?? 0) >= 25 ? 'hot' : (st.rain1h ?? 0) >= 15 || (st.rainRate ?? 0) >= 10 ? 'warm' : ''),
+    C6('Temperatur', fx(st.tempC), '°C', [st.feelsC != null ? `gefühlt ${fx(st.feelsC)}` : '', st.tempDrop >= 1 ? `20′ −${fx(st.tempDrop)} K` : ''].filter(Boolean).join(' · ') || '20′ stabil', st.tempDrop >= 3 ? 'warm' : ''),
     C6('Luftdruck', fx(st.pressHpa), 'hPa', `3 h ${st.pressTrend3h > 0 ? '+' : ''}${fx(st.pressTrend3h)}${st.pressJump >= 0.5 ? ` · 15′ +${fx(st.pressJump)}` : ''}`, st.outflow ? 'hot' : st.pressJump >= 1.2 ? 'warm' : ''),
-    C6('Taupunkt', fx(st.dewC), '°C', `rF ${fi(st.humidity)} %`),
+    C6('Taupunkt', fx(st.dewC), '°C', `rF ${fi(st.humidity)} %${st.muggy ? ` · ${st.muggy.label}` : ''}`, st.muggy?.lvl >= 2 ? 'hot' : st.muggy?.lvl >= 1 ? 'warm' : ''),
+    C6('UV-Index', st.uvi != null ? fx(st.uvi, st.uvi < 10 ? 1 : 0) : '–', '', uvLabel(st.uvi), st.uvi >= 8 ? 'hot' : st.uvi >= 6 ? 'warm' : ''),
+    C6('Globe', fx(st.bgtC), '°C', st.wbgtC != null ? `WBGT ${fx(st.wbgtC)} · Hitze ${st.heat?.label}` : 'Strahlungstemp.', st.heat?.lvl >= 3 ? 'hot' : st.heat?.lvl >= 2 ? 'warm' : ''),
+    C6('Sonne', fi(st.solar), 'W/m²', st.solarDrop ? `<b>Einbruch −${st.solarDrop.pct} %</b>` : 'Strahlung', st.solarDrop ? 'warm' : ''),
   ].join('');
 }
 
+const uvLabel = (u) => (u == null ? '–' : u >= 11 ? 'extrem' : u >= 8 ? 'sehr hoch' : u >= 6 ? 'hoch' : u >= 3 ? 'mäßig' : 'niedrig');
 // „vor 12 min“, „heute 14:05“, „gestern 18:40“, „am 31.08.“
 function agoText(t) {
   const m = Math.round((Date.now() - t) / MIN);
@@ -246,7 +250,8 @@ function renderParams(s) {
   };
   const rm = p.bunkersRM, mw = p.meanWind;
   $('params').innerHTML = [
-    P('cape', 'CAPE', p.cape, 'J/kg', `jetzt ${fi(p.capeNow)}`),
+    P('cape', 'CAPE', p.cape, 'J/kg', `jetzt ${fi(p.capeNow)} · Modell`),
+    P('cape', 'CAPE Station', p.capeLocal, 'J/kg', p.liLocal != null ? `LI ${fx(p.liLocal)} · deine Messung` : 'deine Messung'),
     P('li', 'LI', p.li, '', 'Lifted Index', 1),
     P('cin', 'CIN', p.cin, 'J/kg', 'Deckel'),
     P('lapse', 'Lapse 7–5', p.lapse, 'K/km', '700–500 hPa', 1),

@@ -68,6 +68,9 @@ export function buildSummary(s, { tz = 'Europe/Berlin' } = {}) {
   // 5) Gemessen an der Station
   if (st.outflow) sentences.push(`Die Böenfront hat deine Station erreicht (Druck +${num(st.pressJump)} hPa, Temperatur −${num(st.tempDrop)} °C).`);
   else if ((st.gustMax10 ?? 0) >= 60) sentences.push(`Deine Station hat bereits ${st.gustMax10} km/h gemessen.`);
+  if ((st.rain1h ?? 0) >= 15) sentences.push(`In der letzten Stunde sind bei dir ${num(st.rain1h)} l/m² gefallen.`);
+  else if (st.raining && L.active) sentences.push('Bei dir regnet es bereits.');
+  if (st.solarDrop && L.active) sentences.push('Die Sonne bricht gerade ein: Der Gewitterschirm schiebt sich heran.');
 
   // 6) Amtlich
   const now = s.updated || Date.now();

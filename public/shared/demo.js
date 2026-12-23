@@ -21,6 +21,8 @@ export function demoSamples(now = Date.now(), minutes = 70) {
       windKmh: outflow ? 32 : 8 + progress * 6, gustKmh: outflow ? 58 + (4 - m) * 6 : 14 + progress * 10, windDir: 245,
       rainRateMmH: m <= 2 ? 6 : 0, rainEventMm: m <= 2 ? 0.4 : 0, rainDailyMm: m <= 2 ? 0.4 : 0,
       strikeCount: count, strikeDistKm: active ? dist : 40, strikeTime: null,
+      rain1hMm: m <= 2 ? 0.4 : 0, raining: m <= 2,
+      solarWm2: m <= 12 ? 160 : 760, uvi: m <= 12 ? 1.2 : 6.4, feelsC: outflow ? 27 : 31.5, bgtC: m <= 12 ? 27 : 39, wbgtC: m <= 12 ? 23.5 : 27.2,
     });
   }
   return out;

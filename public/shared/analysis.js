@@ -1,6 +1,7 @@
 import { rotationEstimate, chaserParams } from './storm.js';
 import { buildSummary } from './summary.js';
 import { phase, isPreInfo, eventName } from './dwd.js';
+import { localParcel } from './parcel.js';
 // Stormtrace – Kernanalyse: Stationsdaten (Blitzsensor, Wind, Druck, Regen) + Umgebung + Radar + DWD-Warnungen
 // -> Warnstufe 0–5, Intensitätsindex 0–100, Ankunftszeit, Hagel-/Böenabschätzung.
 
@@ -86,6 +87,33 @@ export function analyzeLightning(samples, now) {
   };
 }
 
+// Regenbeginn: Zeitpunkt, seit dem der Regensensor ununterbrochen „regnet“ meldet
+function rainStart(samples) {
+  let t = null;
+  for (const x of samples) { if (x.raining === true) { if (t == null) t = x.t; } else if (x.raining === false) t = null; }
+  return t;
+}
+// Sonneneinbruch: Strahlung fällt binnen ~15 min auf unter die Hälfte (z. B. Gewitterschirm/Amboss schiebt sich vor die Sonne)
+function solarDrop(samples, now) {
+  const cur = samples[samples.length - 1]; if (cur?.solarWm2 == null) return null;
+  const before = samples.filter((x) => x.t >= now - 40 * MIN && x.t <= now - 10 * MIN && x.solarWm2 != null).map((x) => x.solarWm2);
+  if (!before.length) return null;
+  const ref = Math.max(...before);
+  if (ref < 250) return null;
+  const drop = 1 - cur.solarWm2 / ref;
+  return drop >= 0.5 ? { from: Math.round(ref), to: Math.round(cur.solarWm2), pct: Math.round(drop * 100) } : null;
+}
+// Schwüle nach Taupunkt (DWD: schwül ab Dampfdruck 18,8 hPa ≈ Taupunkt 16,5 °C)
+export function muggy(dew) {
+  if (dew == null) return null;
+  return dew >= 21 ? { lvl: 3, label: 'drückend schwül' } : dew >= 18 ? { lvl: 2, label: 'sehr schwül' } : dew >= 16.5 ? { lvl: 1, label: 'schwül' } : dew >= 13 ? { lvl: 0, label: 'leicht feucht' } : { lvl: 0, label: 'angenehm' };
+}
+// Hitzebelastung nach WBGT (Feuchtkugel-Globetemperatur, ISO 7243 / gängige Sportmedizin-Stufen)
+export function heatStress(wbgt) {
+  if (wbgt == null) return null;
+  return wbgt >= 32 ? { lvl: 4, label: 'extrem' } : wbgt >= 28 ? { lvl: 3, label: 'sehr hoch' } : wbgt >= 25 ? { lvl: 2, label: 'hoch' } : wbgt >= 23 ? { lvl: 1, label: 'mäßig' } : { lvl: 0, label: 'gering' };
+}
+
 export function analyzeStation(samples, now) {
   const cur = samples[samples.length - 1] || {};
   const win = (m) => samples.filter((s) => s.t >= now - m * MIN);
@@ -110,6 +138,9 @@ export function analyzeStation(samples, now) {
     // Blitzsensor: letzter registrierter Blitz (auch außerhalb des 30-min-Fensters) und Zähler heute
     lastStrikeKm: cur.strikeDistKm ?? null, lastStrikeAt: cur.strikeTime ?? null, strikesToday: cur.strikeCount ?? null,
     rain1h: cur.rain1hMm ?? null, raining: cur.raining ?? null, solar: cur.solarWm2 ?? null, uvi: cur.uvi ?? null, battLightning: cur.battLightning ?? null,
+    rainStartAt: rainStart(samples), solarDrop: solarDrop(samples, now),
+    feelsC: cur.feelsC ?? null, bgtC: cur.bgtC ?? null, wbgtC: cur.wbgtC ?? null, pAbsHpa: cur.pAbsHpa ?? null,
+    muggy: muggy(cur.dewC), heat: heatStress(cur.wbgtC),
   };
 }
 
@@ -142,6 +173,17 @@ export function analyze({ samples = [], env = null, radar = null, alerts = [], n
   if ((S.rainRate ?? 0) >= 50) up(4, `Extremer Regen ${S.rainRate} mm/h`);
   else if ((S.rainRate ?? 0) >= 25 && L.active) up(3, `Starkregen ${S.rainRate} mm/h`);
   if (S.outflow && L.active) up(3, `Böenfront: Druck +${S.pressJump} hPa, Temperatur −${S.tempDrop} °C`);
+  // Starkregen nach DWD-Schwellen (Menge der letzten Stunde, gemessen)
+  const r1 = S.rain1h ?? 0;
+  if (r1 >= 35) up(5, `Extrem heftiger Starkregen: ${r1} l/m² in 1 h`);
+  else if (r1 >= 25) up(4, `Heftiger Starkregen: ${r1} l/m² in 1 h`);
+  else if (r1 >= 15) up(3, `Starkregen: ${r1} l/m² in 1 h`);
+  if (S.raining && L.active && near != null && near <= 15) reasons.push('Regen hat eingesetzt');
+  // Sonneneinbruch bei Gewitter in der Nähe: Gewitterschirm (Amboss) schiebt sich heran
+  if (S.solarDrop && ((L.active && near != null && near <= 40) || (radar?.stormCell && radar.stormCell.distKm <= 40))) up(2, `Sonne bricht ein (−${S.solarDrop.pct} %): Gewitterschirm zieht auf`);
+  // Gewitterenergie mit den eigenen Messwerten nachgerechnet
+  S.local = S.sampleAgeMin != null && S.sampleAgeMin <= 15 ? localParcel(S, env?.profiles?.[0]?.levels, env?.elevation ?? 0) : null;
+  if (S.local && S.local.cape >= 500 && S.local.cape > (env?.cape ?? 0) * 1.5) up(1, `Station misst feuchtwarme Luft: lokal ${S.local.cape} J/kg Gewitterenergie (Modell ${env?.cape ?? '–'})`);
 
   // 4) Radar
   if (radar?.available) {

@@ -45,7 +45,7 @@ export function stormDetails(s, tz) {
 export function decide(s, st = {}, now = Date.now(), cfg = {}) {
   const tz = cfg.tz || 'Europe/Berlin';
   const minLevel = cfg.minLevel ?? 2;
-  st = { notifiedLevel: 0, notifiedAt: 0, gustNotified: 0, jumpAt: 0, outflowAt: 0, imminentSent: false, alertIds: [], alertRemind: [], outlookDay: null, ...st };
+  st = { notifiedLevel: 0, notifiedAt: 0, gustNotified: 0, jumpAt: 0, outflowAt: 0, imminentSent: false, alertIds: [], alertRemind: [], outlookDay: null, rainLvl: 0, anvilAt: 0, rainStartSent: false, ...st };
   const msgs = [];
   const L = s.lightning;
   const push = (m) => msgs.push({ tags: [], ...m });
@@ -76,6 +76,25 @@ export function decide(s, st = {}, now = Date.now(), cfg = {}) {
     push({ title: '🌪 Böenfront erreicht dich', message: `Druck +${s.station.pressJump} hPa, Temperatur −${s.station.tempDrop} °C in kurzer Zeit. Fenster schließen, Gegenstände sichern!`, priority: 5, tags: ['warning'], kind: 'outflow' });
     st.outflowAt = now;
   }
+  // 5b) Starkregen nach DWD-Schwellen (gemessen, letzte Stunde)
+  const r1 = s.station.rain1h ?? 0, rl = r1 >= 35 ? 3 : r1 >= 25 ? 2 : r1 >= 15 ? 1 : 0;
+  if (rl > st.rainLvl) {
+    const t = ['', 'Starkregen', 'Heftiger Starkregen', 'Extrem heftiger Starkregen'][rl];
+    push({ title: `🌧 ${t}: ${r1} l/m² in 1 h`, message: `Deine Station hat in der letzten Stunde ${r1} l/m² gemessen${s.station.rainRate ? `, aktuell ${s.station.rainRate} mm/h` : ''}. Keller, Lichtschächte und Abflüsse im Blick behalten.`, priority: rl >= 2 ? 5 : 4, tags: ['cloud_with_rain'], kind: 'rain' });
+    st.rainLvl = rl;
+  } else if (r1 < 5) st.rainLvl = 0;
+  // 5c) Sonneneinbruch bei Gewitter in der Nähe (Amboss) – frühes Zeichen
+  if (s.reasons.some((x) => x.startsWith('Sonne bricht ein')) && now - st.anvilAt > 60 * MIN) {
+    const d = s.station.solarDrop;
+    push({ title: '🌥 Gewitterschirm zieht auf', message: `Die Sonnenstrahlung ist von ${d.from} auf ${d.to} W/m² gefallen (−${d.pct} %), während in der Nähe Gewitter sind. Das Gewitter rückt näher.`, priority: 3, tags: ['cloud'], kind: 'anvil' });
+    st.anvilAt = now;
+  }
+  // 5d) Regenbeginn bei Gewitter in der Nähe
+  if (s.station.raining && L.active && (L.nearestKm ?? 99) <= 15 && !st.rainStartSent) {
+    push({ title: '🌧 Regen setzt ein – das Gewitter ist da', message: stormDetails(s, tz) || 'Dein Regensensor meldet Regen, Blitze sind in der Nähe.', priority: 4, tags: ['umbrella'], kind: 'rainstart' });
+    st.rainStartSent = true;
+  } else if (s.station.raining === false && !L.active) st.rainStartSent = false;
+
   // 6) Offizielle DWD-Warnungen
   //    neu → sofort mit Zeitraum („wann was“); bei späterem Beginn zusätzlich Erinnerung ~45 min vorher
   for (const a of s.alerts || []) {

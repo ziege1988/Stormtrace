@@ -58,6 +58,10 @@ export function normalizeApiV3(json, now = Date.now()) {
     solarWm2: f(d.solar_and_uvi?.solar?.value),
     uvi: f(d.solar_and_uvi?.uvi?.value),
     battLightning: f(d.battery?.lightning_sensor?.value),
+    feelsC: round(conv(out.feels_like, 'temp')),
+    bgtC: round(conv(d.black_globe_temperature?.bgt, 'temp')),
+    wbgtC: round(conv(d.black_globe_temperature?.wbgt, 'temp')),
+    pAbsHpa: round(conv(d.pressure?.absolute, 'press')),
     source: 'ecowitt-api',
   };
 }

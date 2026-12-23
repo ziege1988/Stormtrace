@@ -56,6 +56,7 @@ export function chaserParams(env, station) {
     shear06kn: sh6 != null ? Math.round(sh6 * 1.944) : null, shear01kn: sh1 != null ? Math.round(sh1 * 1.944) : null,
     srh01: k.srh01, srh03: k.srh03, scp: r(scp), stp: r(stp), ship: r(env.hail?.ship, 2),
     bunkersRM: k.bunkersRM || null, meanWind: k.meanWind || null, probability: env.probability, organisation: env.organisation,
+    capeLocal: station?.local?.cape ?? null, liLocal: station?.local?.li ?? null, cinLocal: station?.local?.cin ?? null,
   };
 }
 
