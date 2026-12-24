@@ -42,7 +42,7 @@ test('Stormchaser-Parameter plausibel', () => {
   const { s } = demoStatus();
   const p = s.chaser;
   assert.ok(p.scp > 1 && p.stp >= 0 && p.shear06kn > 30);
-  assert.equal(p.lcl, Math.round(125 * (s.station.tempC - s.station.dewC)));
+  assert.equal(p.lcl, s.env.thermo.ml.lcl); // Wolkenbasis jetzt aus der durchmischten Schicht
   assert.equal(paramClass('cape', 2100), 3);
   assert.equal(paramClass('li', -6.2), 3);
   assert.equal(paramClass('cape', null), -1);

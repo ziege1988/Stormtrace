@@ -34,7 +34,7 @@ export function stormDetails(s, tz) {
     const c = s.radar.stormCell;
     lines.push(`📡 Zelle ${c.distKm} km ${['N', 'NO', 'O', 'SO', 'S', 'SW', 'W', 'NW'][Math.round(c.bearing / 45) % 8]}, Kern ${c.maxMmH} mm/h${s.radar.motion ? `, zieht mit ${s.radar.motion.speedKmh} km/h` : ''}`);
   }
-  if (s.eta && s.eta.minutes <= 180) lines.push(`⏱ Ankunft ca. ${fmtTime(s.eta.at, tz)} (in ${s.eta.minutes} min, ${s.eta.source})`);
+  if (s.eta && s.eta.minutes <= 180) lines.push(`⏱ Ankunft ca. ${fmtTime(s.eta.at, tz)} (in ${s.eta.lo != null && s.eta.hi - s.eta.lo >= 3 ? `${s.eta.lo}–${s.eta.hi}` : s.eta.minutes} min, ${s.eta.source})`);
   if (s.hail.maxCm >= 1) lines.push(`🧊 Hagel: ${s.hail.label}`);
   if (s.gust.expectedKmh >= 50) lines.push(`💨 Böen: bis ~${s.gust.expectedKmh} km/h (${s.gust.label})`);
   if ((s.station.rainRate ?? 0) >= 5) lines.push(`🌧 Regen: ${s.station.rainRate} mm/h`);

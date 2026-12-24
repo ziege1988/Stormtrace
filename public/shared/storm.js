@@ -38,10 +38,13 @@ export function rotationEstimate(cell, env, { jump = false } = {}) {
 export function chaserParams(env, station) {
   if (!env) return null;
   const k = env.kinematics || {};
-  const cape = env.capeMax12 ?? 0, cin = env.cin ?? 0;
+  const th = env.thermo;
+  // SCP mit MU-CAPE, STP mit ML-CAPE/-LCL/-CIN (SPC-Konvention); ohne Profil: Modell-CAPE
+  const cape = th?.mu?.cape ?? env.capeMax12 ?? 0, mlCape = th?.ml?.cape ?? env.capeMax12 ?? 0;
+  const cin = th?.ml?.cin ?? env.cin ?? 0;
   const sh6 = k.shear06 ?? env.shear06, sh1 = k.shear01;
   const T = station?.tempC, Td = station?.dewC;
-  const lcl = T != null && Td != null ? Math.max(0, Math.round(125 * (T - Td))) : null;
+  const lcl = th?.ml?.lcl ?? (T != null && Td != null ? Math.max(0, Math.round(125 * (T - Td))) : null);
   // Supercell Composite Parameter (fest 0–3 km SRH, 0–6 km Scherung)
   const shTerm = sh6 == null || sh6 < 10 ? 0 : Math.min(sh6, 20) / 20;
   const scp = k.srh03 != null ? Math.max(0, (cape / 1000) * (k.srh03 / 50) * shTerm) : null;
@@ -49,14 +52,17 @@ export function chaserParams(env, station) {
   const lclTerm = lcl == null ? 1 : lcl < 1000 ? 1 : lcl > 2000 ? 0 : (2000 - lcl) / 1000;
   const sh6T = sh6 == null || sh6 < 12.5 ? 0 : Math.min(sh6, 30) / 20;
   const cinT = cin > -50 ? 1 : cin < -200 ? 0 : (200 + cin) / 150;
-  const stp = k.srh01 != null ? Math.max(0, (cape / 1500) * lclTerm * (k.srh01 / 150) * sh6T * cinT) : null;
+  const stp = k.srh01 != null ? Math.max(0, (mlCape / 1500) * lclTerm * (k.srh01 / 150) * sh6T * cinT) : null;
   const r = (x, d = 1) => (x == null ? null : Math.round(x * 10 ** d) / 10 ** d);
   return {
     cape, capeNow: env.cape, li: env.liMin12, cin, lapse: env.lapseRate, lcl, freezing: env.freezingLevel,
     shear06kn: sh6 != null ? Math.round(sh6 * 1.944) : null, shear01kn: sh1 != null ? Math.round(sh1 * 1.944) : null,
     srh01: k.srh01, srh03: k.srh03, scp: r(scp), stp: r(stp), ship: r(env.hail?.ship, 2),
     bunkersRM: k.bunkersRM || null, meanWind: k.meanWind || null, probability: env.probability, organisation: env.organisation,
-    capeLocal: station?.local?.cape ?? null, liLocal: station?.local?.li ?? null, cinLocal: station?.local?.cin ?? null,
+    mlCape: th?.ml?.cape ?? null, muCape: th?.mu?.cape ?? null, muElevated: !!th?.mu?.elevated, sbCape: th?.sb?.cape ?? null,
+    dcape: env.dcape ?? null, wbz: env.wbz ?? null, pwat: env.pwat ?? null, rainPot: env.rainPotential ?? null,
+    corfUp: env.corfidi?.upKmh ?? null, corfDown: env.corfidi?.downKmh ?? null, gustDcape: env.gustDcapeKmh ?? null,
+    capeLocal: station?.local?.cape ?? null, capeLocalMl: station?.local?.ml?.cape ?? null, liLocal: station?.local?.li ?? null, cinLocal: station?.local?.cin ?? null,
   };
 }
 
@@ -65,6 +71,7 @@ const T = {
   cape: [300, 1000, 2000, 3000], li: [-1, -3, -6, -9], cin: null, lapse: [6, 6.5, 7, 8], lcl: null,
   shear06kn: [20, 30, 40, 55], shear01kn: [10, 15, 20, 30], srh01: [50, 100, 150, 250], srh03: [100, 150, 250, 400],
   scp: [1, 2, 4, 8], stp: [0.5, 1, 2, 4], ship: [0.5, 1, 1.5, 2.5],
+  dcape: [400, 700, 1000, 1300], pwat: [20, 25, 32, 40],
 };
 export function paramClass(key, v) {
   if (v == null) return -1;

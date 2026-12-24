@@ -12,6 +12,7 @@ import { analyzeRadar, brightSkyRadarUrl, decodeBrightSky } from '../../public/s
 import { fetchEcowitt, fetchDeviceInfo, normalizeApiV3, normalizeIngest } from './ecowitt.js';
 import { decide, sendNtfy } from './notify.js';
 import { updateEvent } from '../../public/shared/archive.js';
+import { calibrate } from '../../public/shared/eta.js';
 import { generateVapid, sendWebPush, urgencyFor } from './webpush.js';
 
 const MIN = 60000;
@@ -37,6 +38,10 @@ async function getVapid(env) {
   let v = await dbGet(env, 'vapid', null);
   if (!v) { v = await generateVapid(); await dbPut(env, 'vapid', v); }
   return v;
+}
+// Selbstkalibrierung der Ankunftszeit aus allen archivierten Gewittern
+async function recalcCalib(env) {
+  try { const all = await env.DB.prepare('SELECT summary FROM events ORDER BY start DESC LIMIT 100').all(); await dbPut(env, 'calib', calibrate(all.results.map((x) => JSON.parse(x.summary)))); } catch { /* optional */ }
 }
 async function deliver(env, m) {
   const out = { ntfy: false, push: 0, failed: 0 };
@@ -145,7 +150,8 @@ async function pipeline(env, { newSample = null, fetchStation = true } = {}) {
   ]);
 
   // Radar nur bei Bedarf (Blitze, Regen oder Gewitterlage) – schont das CPU-Budget
-  let pre = analyze({ samples, env: envData, alerts, now });
+  const calib = await dbGet(env, 'calib', null);
+  let pre = analyze({ samples, env: envData, alerts, now, calib });
   let radar = null, radarFrame = null;
   const needRadar = pre.lightning.active || (pre.station.rainRate ?? 0) > 0 || (envData?.potential ?? 0) >= 1;
   if (needRadar) {
@@ -159,7 +165,8 @@ async function pipeline(env, { newSample = null, fetchStation = true } = {}) {
       catch (e) { errors.push('Radar: ' + e.message); }
     }
   }
-  const status = radar ? analyze({ samples, env: envData, radar, alerts, now }) : pre;
+  const status = radar ? analyze({ samples, env: envData, radar, alerts, now, calib }) : pre;
+  if (calib) status.calib = calib;
   status.home = h; status.errors = errors;
 
   const st = await dbGet(env, 'notify', {});
@@ -175,6 +182,8 @@ async function pipeline(env, { newSample = null, fetchStation = true } = {}) {
       const { timeline, frames, radarMeta, ...summary } = r.finished;
       await env.DB.prepare('INSERT OR REPLACE INTO events (id, start, summary, detail) VALUES (?, ?, ?, ?)').bind(summary.id, summary.start, JSON.stringify(summary), JSON.stringify(r.finished)).run();
       await dbPut(env, 'records', updateEventRecords(await dbGet(env, 'records', null), summary, now)).catch(() => {});
+      // Selbstkalibrierung der Ankunftszeit aus allen archivierten Gewittern neu berechnen
+      await recalcCalib(env);
       const m = { title: `📁 Gewitter archiviert (Stufe ${summary.peakLevel})`, message: `${summary.durationMin} min · ${summary.strikesTotal} Blitze · max ${summary.maxRatePerMin}/min · nächster ${summary.nearestKm ?? '–'} km · Böe ${summary.maxGustKmh ?? '–'} km/h · Regen ${summary.rainSumMm ?? '–'} mm`, priority: 2, tags: ['card_file_box'] };
       await deliver(env, m).catch(() => {});
       status.sent.push({ t: now, title: m.title, priority: 2 });
@@ -262,7 +271,7 @@ export default {
         if (!row) return json({ error: 'nicht gefunden' }, 404);
         if (req.method === 'GET') return json(JSON.parse(row.detail));
         if (!env.APP_TOKEN) return json({ error: 'Zum Ändern muss ein APP_TOKEN gesetzt sein.' }, 403);
-        if (req.method === 'DELETE') { await env.DB.prepare('DELETE FROM events WHERE id = ?').bind(em[1]).run(); return json({ ok: true }); }
+        if (req.method === 'DELETE') { await env.DB.prepare('DELETE FROM events WHERE id = ?').bind(em[1]).run(); await recalcCalib(env); return json({ ok: true }); }
         if (req.method === 'POST') {
           // eigene Beobachtungen nachtragen: gemessener Hagel, Schäden, Notiz
           const b = await req.json().catch(() => ({}));

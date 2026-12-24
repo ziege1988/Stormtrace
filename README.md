@@ -47,18 +47,27 @@ schickt Warnungen mit passender Priorität aufs Handy und auf den Mac.
 * **Blitzrate und Trend:** Aus dem Blitzzähler der Station ergeben sich die Blitze pro 10, 30 und 60 Minuten.
   Steigt die Rate sprunghaft (z. B. 4 → 25 in 10 min), meldet Stormtrace einen **Blitzsprung**.
   Ein Blitzsprung kündigt oft Hagel oder Sturmböen an.
-* **Annäherung:** Eine lineare Regression der Blitzentfernung über die Zeit liefert Geschwindigkeit und Ankunftszeit.
+* **Annäherung:** Eine robuste Regression (Theil-Sen) der Blitzentfernung über die Zeit liefert Geschwindigkeit und Ankunftszeit.
+  Einzelne kräftige Blitze, die der Sensor zu nah schätzt, verzerren das Ergebnis kaum.
 * **Eigenes Radar mit Fusion:** Dein Sensor misst nur die *Entfernung*, keine Richtung. Stormtrace legt diesen
   Entfernungsring über das DWD-Radar und sucht die Gewitterzelle, die dazu passt. So entsteht die
   **Richtung**. Diese Zelle wird über mehrere Radarbilder verfolgt (Zuggeschwindigkeit und -richtung).
   Der DWD-Nowcast zeigt zusätzlich, wann Starkregen dein Zuhause erreicht.
-* **Ankunftszeit:** Bis zu drei unabhängige Schätzungen: Radar-Nowcast, Radar-Zellverfolgung und Blitzentfernung.
-  Stimmen sie überein, gilt die Sicherheit als hoch.
+* **Ankunftszeit als Spanne:** Bis zu drei unabhängige Schätzungen (Radar-Nowcast, Radar-Zellverfolgung, Blitzentfernung)
+  werden nach ihrer Unsicherheit gewichtet zusammengeführt. Angezeigt wird eine Spanne, z. B. „in 18–26 min“.
+* **Selbstlernend:** Der **Prognose-Check** im Archiv vergleicht nach jedem Gewitter die vorhergesagte mit der tatsächlichen
+  Ankunft (Regenbeginn, Böenfront oder Blitze ≤ 3 km), getrennt je Quelle. Ab 3 Gewittern korrigiert Stormtrace jede Quelle
+  um ihren typischen Versatz (Median, vorsichtig gewichtet, höchstens ±20 min). Was gelernt wurde, steht im Archiv.
 * **Böenfront-Erkennung an deiner Station:** Steigt der Druck sprunghaft („Gewitternase“, ≥ 1,2 hPa) und fällt die Temperatur deutlich (≥ 3 °C),
   kommt die Böenfront gerade an.
-* **Hagel (Schätzung):** Significant Hail Parameter (SHIP) aus Open-Meteo-Profilen. Hinzu kommen Live-Hinweise:
+* **Gewitterenergie:** Eigene Berechnung aus dem Open-Meteo-Profil (13 Druckflächen) mit Feuchtekorrektur:
+  **MLCAPE** (durchmischte untere 100 hPa, realistisch am Nachmittag), **MUCAPE** (labilste Luft der unteren 300 hPa,
+  erkennt abgehobene Nachtgewitter), dazu die Rechnung mit den Messwerten deiner Station. SCP nutzt MUCAPE, STP MLCAPE.
+* **Starkregen-Potenzial:** Wasserdampf der Luftsäule (PWAT) und Corfidi-Vektoren: ist der Rückwärts-Vektor klein,
+  bilden sich Zellen immer wieder über demselben Ort nach.
+* **Hagel (Schätzung):** Significant Hail Parameter (SHIP) mit Feuchtkugel-Nullgradgrenze (WBZ, Schmelzen). Hinzu kommen Live-Hinweise:
   Temperatursturz bei Starkregen, Blitzsprung und sehr starke Radarkerne.
-* **Böen (Schätzung):** Modellböen, Gewitterenergie (CAPE) und die an deiner Station gemessenen Böen.
+* **Böen (Schätzung):** Modellböen, Fallwind-Energie (DCAPE) und die an deiner Station gemessenen Böen.
 * **Entwarnung** nach der 30/30-Regel: 30 Minuten ohne Blitz.
 
 ### Warnstufen und Push-Priorität

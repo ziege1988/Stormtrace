@@ -51,7 +51,7 @@ export function buildSummary(s, { tz = 'Europe/Berlin' } = {}) {
   sentences.push(s1 + '.');
 
   // 2) Ankunft
-  if (s.eta && s.eta.minutes <= 180) sentences.push(s.eta.minutes <= 2 ? 'Es ist jetzt bei dir.' : `Es erreicht dich voraussichtlich gegen ${hhmm(s.eta.at, tz)} Uhr (in ${s.eta.minutes} min).`);
+  if (s.eta && s.eta.minutes <= 180) sentences.push(s.eta.minutes <= 2 ? 'Es ist jetzt bei dir.' : `Es erreicht dich voraussichtlich gegen ${hhmm(s.eta.at, tz)} Uhr (in ${s.eta.lo != null && s.eta.hi - s.eta.lo >= 3 ? `${s.eta.lo}–${s.eta.hi}` : s.eta.minutes} min).`);
   else if (mv?.missKm != null && mv.missKm > 6 && (mv.closingKmh ?? 0) > 0) sentences.push(`Nach der Zugbahn zieht es voraussichtlich in etwa ${mv.missKm} km Abstand an dir vorbei.`);
   else if (L.approach.state === 'zieht ab') sentences.push('Es entfernt sich von dir.');
 

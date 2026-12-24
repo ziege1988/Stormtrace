@@ -199,6 +199,8 @@ function renderNow(s) {
   ].join('');
 }
 
+// „18–26“ bzw. „12“, wenn die Spanne schmal ist
+const etaRange = (e) => (e.lo != null && e.hi - e.lo >= 3 && e.minutes > 0 ? `${e.lo}–${e.hi}` : String(e.minutes));
 const uvLabel = (u) => (u == null ? '–' : u >= 11 ? 'extrem' : u >= 8 ? 'sehr hoch' : u >= 6 ? 'hoch' : u >= 3 ? 'mäßig' : 'niedrig');
 // „vor 12 min“, „heute 14:05“, „gestern 18:40“, „am 31.08.“
 function agoText(t) {
@@ -218,8 +220,8 @@ function renderArrival(s) {
   const eta = s.eta && s.eta.minutes <= 180 ? s.eta : null;
   let head;
   if (eta) {
-    head = `<div class="arr-main"><span class="arr-min">${eta.minutes <= 0 ? 'jetzt' : eta.minutes}<small>${eta.minutes <= 0 ? '' : 'min'}</small></span>
-      <span class="arr-sub">Ankunft ca. <b>${hm(eta.at)}</b>${sc ? ` · aus <b>${compassDe(sc.bearing)}</b>` : ''}${mv ? ` · Zug <b>${mv.speedKmh} km/h</b> → ${compassDe(mv.dirToDeg)}` : ''}<br>Sicherheit ${eta.confidence} · ${esc(eta.source)}</span></div>`;
+    head = `<div class="arr-main"><span class="arr-min">${eta.minutes <= 0 ? 'jetzt' : etaRange(eta)}<small>${eta.minutes <= 0 ? '' : 'min'}</small></span>
+      <span class="arr-sub">Ankunft ca. <b>${hm(eta.at)}</b>${eta.lo != null && eta.hi > eta.lo ? ` <span class="dim">(${hm(Date.now() + eta.lo * MIN)}–${hm(Date.now() + eta.hi * MIN)})</span>` : ''}${sc ? ` · aus <b>${compassDe(sc.bearing)}</b>` : ''}${mv ? ` · Zug <b>${mv.speedKmh} km/h</b> → ${compassDe(mv.dirToDeg)}` : ''}<br>Sicherheit ${eta.confidence} · ${esc(eta.source)}${eta.learned ? ' · <b>aus deinen Gewittern korrigiert</b>' : ''}</span></div>`;
   } else if (L0.active) {
     const miss = mv?.missKm != null && mv.missKm > 5 ? ` · Zugbahn verfehlt dich um ~${mv.missKm} km` : '';
     head = `<div class="arr-quiet">Gewitter in ${fi(near)} km – ${L0.approach.state}</div><div class="arr-sub">Keine Ankunft berechenbar${miss}.</div>`;
@@ -250,8 +252,9 @@ function renderParams(s) {
   };
   const rm = p.bunkersRM, mw = p.meanWind;
   $('params').innerHTML = [
-    P('cape', 'CAPE', p.cape, 'J/kg', `jetzt ${fi(p.capeNow)} · Modell`),
-    P('cape', 'CAPE Station', p.capeLocal, 'J/kg', p.liLocal != null ? `LI ${fx(p.liLocal)} · deine Messung` : 'deine Messung'),
+    P('cape', 'MLCAPE', p.mlCape ?? p.cape, 'J/kg', p.sbCape != null ? `Boden ${fi(p.sbCape)}` : `jetzt ${fi(p.capeNow)}`),
+    P('cape', 'MUCAPE', p.muCape, 'J/kg', p.muElevated && p.muCape >= 100 ? '<b>abgehoben</b>' : 'labilste'),
+    P('cape', 'CAPE Stat.', p.capeLocal, 'J/kg', p.capeLocalMl != null ? `ML ${fi(p.capeLocalMl)}` : 'Messung'),
     P('li', 'LI', p.li, '', 'Lifted Index', 1),
     P('cin', 'CIN', p.cin, 'J/kg', 'Deckel'),
     P('lapse', 'Lapse 7–5', p.lapse, 'K/km', '700–500 hPa', 1),
@@ -262,8 +265,12 @@ function renderParams(s) {
     P('scp', 'SCP', p.scp, '', 'Superzellen', 1),
     P('stp', 'STP', p.stp, '', 'Tornado', 1),
     P('ship', 'SHIP', p.ship, '', 'großer Hagel', 1),
+    P('dcape', 'DCAPE', p.dcape, 'J/kg', p.gustDcape ? `Böen ~${p.gustDcape}` : 'Fallwinde'),
     P('lcl', 'LCL', p.lcl, 'm', 'Wolkenbasis'),
     P('', 'Nullgrad', p.freezing, 'm', 'ü. NN'),
+    P('', 'WBZ', p.wbz, 'm', p.wbz == null ? 'Feuchtkugel-0°' : p.wbz > 3500 ? 'Hagel schmilzt' : p.wbz < 1500 ? 'kleiner Hagel' : 'Hagel bleibt'),
+    P('pwat', 'PWAT', p.pwat, 'mm', p.rainPot ? `Regen ${p.rainPot.label}` : 'Wasserdampf'),
+    P('', 'Corfidi ↑', p.corfUp, 'km/h', p.corfUp != null && p.corfUp <= 10 ? '<b>Nachbildung!</b>' : 'Nachbildung'),
     P('', 'Zug RM', rm?.speedKmh, 'km/h', rm ? `→ ${rm.toName} (Bunkers)` : ''),
     P('', 'Mittelwind', mw?.speedKmh, 'km/h', mw ? `→ ${mw.toName} 0–6 km` : ''),
     P('', 'Gewitter', p.probability, '%', p.organisation),
@@ -438,14 +445,14 @@ function drawHud() {
     const e2 = s.eta && s.eta.minutes <= 180 ? s.eta : null;
     const dw = (s.alerts || [])[0];
     const narrow = innerWidth < 300;
-    $('wline').innerHTML = `<div class="w1"><span class="sb-lv mono" style="background:${s.color}">${s.level}</span> <b>${esc(narrow ? s.levelName : s.summary?.title || s.levelName)}</b>${e2 ? ` · <b class="eta">${narrow ? `${e2.minutes}′` : `in ${e2.minutes} min`}</b>` : L0.active ? ` · ⚡ ${d} km` : ''}</div>` +
+    $('wline').innerHTML = `<div class="w1"><span class="sb-lv mono" style="background:${s.color}">${s.level}</span> <b>${esc(narrow ? s.levelName : s.summary?.title || s.levelName)}</b>${e2 ? ` · <b class="eta">${narrow ? `${e2.minutes}′` : `in ${etaRange(e2)} min`}</b>` : L0.active ? ` · ⚡ ${d} km` : ''}</div>` +
       (dw ? `<div class="w2">${dw.pre ? 'DWD-Vorabinfo' : 'DWD'}: ${esc(eventName(dw))} · ${esc(timingText(dw, Date.now(), 'Europe/Berlin').replace(/ \(.*\)$/, ''))}</div>` : '');
   }
   const f = state.grid?.frames[frameIdx], fc = f && f.t > s.updated + 2.5 * MIN;
   $('hud-tl').innerHTML = `RADAR ${f ? hm(f.t) : '–'}<br>${f ? (fc ? `<span class="fc">Prognose +${Math.round((f.t - s.updated) / MIN)}&nbsp;min</span>` : 'Messung') : 'kein Radar'}`;
   $('hud-bl').innerHTML = `Station<br>${L0.active ? `<span class="${d <= 10 ? 'hot' : 'warm'}">⚡ ${d} km · ${fx(L0.ratePerMin)}/min</span>` : '⚡ keine'}<br>Böe ${fi(st.gustKmh)} km/h ${st.windDirName || ''}`;
   const sc = state.radarView?.cells?.find((c) => c.storm), m = sc?.motion, eta = s.eta && s.eta.minutes <= 180 ? s.eta : null;
-  $('hud-br').innerHTML = sc ? `${sc.lightning ? '⚡ ' : ''}Zelle ${sc.distKm} km ${compassDe(sc.bearing)}<br>${m ? `→ ${compassDe(m.dirToDeg)} ${m.speedKmh} km/h${m.estimated ? ' ~' : ''}` : 'Zug unbekannt'}${sc.rotation?.level ? ` · <span class="warn">Rotation</span>` : ''}${eta ? `<br><span class="big">in ${eta.minutes}&nbsp;min</span> · ${hm(Date.now() + eta.minutes * MIN)}` : ''}` : 'keine Zelle ≥ 20 mm/h';
+  $('hud-br').innerHTML = sc ? `${sc.lightning ? '⚡ ' : ''}Zelle ${sc.distKm} km ${compassDe(sc.bearing)}<br>${m ? `→ ${compassDe(m.dirToDeg)} ${m.speedKmh} km/h${m.estimated ? ' ~' : ''}` : 'Zug unbekannt'}${sc.rotation?.level ? ` · <span class="warn">Rotation</span>` : ''}${eta ? `<br><span class="big">in ${etaRange(eta)}&nbsp;min</span> · ${hm(Date.now() + eta.minutes * MIN)}` : ''}` : 'keine Zelle ≥ 20 mm/h';
 }
 
 function showFrame(i) {
@@ -804,12 +811,19 @@ function renderArchive() {
   } else $('ev-live').hidden = true;
   const fs = forecastStats(ev);
   $('fc-stats').hidden = !fs.n;
-  if (fs.n) $('fc-stats').innerHTML = `<b>Prognose-Check</b> · ${fs.timed ? `Ankunftszeit im Schnitt <b>±${fs.mae} min</b> genau${fs.bias ? ` (kam eher ${Math.abs(fs.bias)} min ${fs.bias > 0 ? 'später' : 'früher'})` : ''} · Vorwarnzeit Ø ${fs.leadAvg} min · ` : ''}${fs.hits}/${fs.n} Treffer (±10 min)${fs.missed ? ` · ${fs.missed}× ohne Vorwarnung` : ''}${fs.passed ? ` · ${fs.passed}× vorbeigezogen` : ''}`;
+  if (fs.n) $('fc-stats').innerHTML = `<b>Prognose-Check</b> · ${fs.timed ? `Ankunftszeit im Schnitt <b>±${fs.mae} min</b> genau${fs.bias ? ` (kam eher ${Math.abs(fs.bias)} min ${fs.bias > 0 ? 'später' : 'früher'})` : ''} · Vorwarnzeit Ø ${fs.leadAvg} min · ` : ''}${fs.hits}/${fs.n} Treffer (±10 min)${fs.missed ? ` · ${fs.missed}× ohne Vorwarnung` : ''}${fs.passed ? ` · ${fs.passed}× vorbeigezogen` : ''}${fs.withRange ? ` · ${fs.inRange}/${fs.withRange}× in der angezeigten Spanne` : ''}${learnText(s?.calib)}`;
   $('events').innerHTML = `<thead><tr><th>Datum</th><th>Start</th><th>Dauer</th><th>St.</th><th>Blitze</th><th>max/min</th><th>nächst. km</th><th>Böe km/h</th><th>Regen mm</th><th>Hagel cm</th><th>Prognose</th></tr></thead><tbody>` +
     (ev.length ? ev.map((e) => `<tr data-id="${esc(e.id)}"><td>${dmy(e.start)}</td><td>${hm(e.start)}</td><td>${e.durationMin}′</td><td><span class="lv" style="background:${LVC[e.peakLevel]}">${e.peakLevel}</span></td><td>${e.strikesTotal}</td><td>${fx(e.maxRatePerMin)}</td><td>${e.nearestKm ?? '–'}</td><td>${fi(e.maxGustKmh)}</td><td>${fx(e.rainSumMm)}</td><td>${e.hailMeasuredCm != null ? `<b>${fx(e.hailMeasuredCm)}</b> gem.` : e.hailMaxCm >= 1 ? `≤${fx(e.hailMaxCm)}` : '–'}</td><td>${fcShort(e.forecastCheck)}</td></tr>`).join('') : '<tr><td colspan="11">Noch keine Gewitter aufgezeichnet.</td></tr>') + '</tbody>';
   $('events').querySelectorAll('tbody tr[data-id]').forEach((tr) => tr.addEventListener('click', () => openEvent(tr.dataset.id)));
 }
 
+// Was hat Stormtrace aus deinen Gewittern gelernt?
+function learnText(c) {
+  const src = Object.entries(c?.sources || {}).filter(([, v]) => v.n >= 3);
+  if (!src.length) return `<br><span class="dim">Lernen: ab 3 Gewittern mit Ankunft korrigiert Stormtrace die Ankunftszeit selbst${c?.events ? ` (bisher ${c.events})` : ''}.</span>`;
+  const names = { nowcast: 'Radar-Nowcast', track: 'Zellverfolgung', strikes: 'Blitzentfernung' };
+  return `<br><b>Gelernt</b> · ${src.map(([k, v]) => `${names[k] || k}: ${v.bias === 0 ? 'kein Versatz' : `${Math.abs(v.bias)} min ${v.bias > 0 ? 'später' : 'früher'}`} (±${v.mae}, ${v.n} Gewitter)`).join(' · ')}`;
+}
 // Kurzform für die Tabelle: „✓ +4′“, „+18′“, „vorbei“, „ohne“
 function fcShort(c) {
   if (!c) return '–';
@@ -818,7 +832,7 @@ function fcShort(c) {
 }
 function fcLong(c) {
   if (!c) return '';
-  if (c.errMin != null) return `Um ${hm(c.madeAt)} vorhergesagt: Ankunft ${hm(c.predictedAt)} (${c.leadMin} min Vorwarnung, ${esc(c.source)}). Tatsächlich ${hm(c.arrivalAt)} (${esc(c.arrivalBy)}): ${c.errMin === 0 ? 'auf die Minute' : `${Math.abs(c.errMin)} min ${c.errMin > 0 ? 'später' : 'früher'}`}${c.result === 'Treffer' ? ' → <b>✓ Treffer</b>' : ''}.`;
+  if (c.errMin != null) return `Um ${hm(c.madeAt)} vorhergesagt: Ankunft ${hm(c.predictedAt)} (${c.leadMin} min Vorwarnung, ${esc(c.source)}). Tatsächlich ${hm(c.arrivalAt)} (${esc(c.arrivalBy)}): ${c.errMin === 0 ? 'auf die Minute' : `${Math.abs(c.errMin)} min ${c.errMin > 0 ? 'später' : 'früher'}`}${c.result === 'Treffer' ? ' → <b>✓ Treffer</b>' : ''}.${c.inRange != null ? ` Angezeigte Spanne ${c.lo}–${c.hi} min: ${c.inRange ? 'getroffen' : 'verfehlt'}.` : ''}`;
   if (c.result === 'vorbeigezogen') return `Es wurde eine Ankunft vorhergesagt${c.firstAt ? ` (${hm(c.firstAt)})` : ''}, das Gewitter ist aber an deiner Station vorbeigezogen.`;
   return `Das Gewitter kam um ${hm(c.arrivalAt)} (${esc(c.arrivalBy)}) an, ohne dass vorher eine Ankunftszeit berechnet wurde.`;
 }

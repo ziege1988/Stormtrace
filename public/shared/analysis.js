@@ -2,6 +2,7 @@ import { rotationEstimate, chaserParams } from './storm.js';
 import { buildSummary } from './summary.js';
 import { phase, isPreInfo, eventName } from './dwd.js';
 import { localParcel } from './parcel.js';
+import { combineEta, theilSen } from './eta.js';
 // Stormtrace – Kernanalyse: Stationsdaten (Blitzsensor, Wind, Druck, Regen) + Umgebung + Radar + DWD-Warnungen
 // -> Warnstufe 0–5, Intensitätsindex 0–100, Ankunftszeit, Hagel-/Böenabschätzung.
 
@@ -59,13 +60,14 @@ export function analyzeLightning(samples, now) {
   let approach = { state: 'unbekannt', speedKmh: null, etaMin: null, confidence: 'gering' };
   const pts = recent.map((e) => ({ x: (e.t - now) / MIN, y: e.distKm }));
   if (pts.length >= 3 && Math.max(...pts.map((p) => p.x)) - Math.min(...pts.map((p) => p.x)) >= 6) {
-    const lr = linreg(pts);
-    if (lr) {
-      const speed = -lr.slope * 60; // km/h, positiv = nähert sich
-      const distNow = Math.max(0, lr.intercept);
+    // Robuste Steigung (Theil-Sen): einzelne kräftige Blitze, die der Sensor zu nah schätzt, verzerren kaum
+    const lr = linreg(pts), ts = theilSen(pts);
+    if (lr && ts) {
+      const speed = -ts.slope * 60; // km/h, positiv = nähert sich
+      const distNow = Math.max(0, ts.intercept);
       const state = speed > 4 ? 'nähert sich' : speed < -4 ? 'zieht ab' : 'stationär';
-      const conf = lr.r2 > 0.7 && pts.length >= 5 ? 'hoch' : lr.r2 > 0.4 ? 'mittel' : 'gering';
-      approach = { state, speedKmh: Math.round(speed), etaMin: speed > 4 ? Math.round((distNow / speed) * 60) : null, confidence: conf, r2: r1(lr.r2) };
+      const conf = ts.agree >= 0.8 && pts.length >= 5 && lr.r2 > 0.5 ? 'hoch' : ts.agree >= 0.65 && lr.r2 > 0.25 ? 'mittel' : 'gering';
+      approach = { state, speedKmh: Math.round(speed), etaMin: speed > 4 ? Math.round((distNow / speed) * 60) : null, confidence: conf, r2: r1(lr.r2), agree: r1(ts.agree) };
     }
   } else if (recent.length) approach.state = 'zu wenig Daten';
 
@@ -146,7 +148,7 @@ export function analyzeStation(samples, now) {
 
 const sevRank = { minor: 1, moderate: 2, severe: 3, extreme: 4 };
 
-export function analyze({ samples = [], env = null, radar = null, alerts = [], now = Date.now() }) {
+export function analyze({ samples = [], env = null, radar = null, alerts = [], now = Date.now(), calib = null }) {
   const L = analyzeLightning(samples, now);
   const S = analyzeStation(samples, now);
   const reasons = [];
@@ -182,8 +184,8 @@ export function analyze({ samples = [], env = null, radar = null, alerts = [], n
   // Sonneneinbruch bei Gewitter in der Nähe: Gewitterschirm (Amboss) schiebt sich heran
   if (S.solarDrop && ((L.active && near != null && near <= 40) || (radar?.stormCell && radar.stormCell.distKm <= 40))) up(2, `Sonne bricht ein (−${S.solarDrop.pct} %): Gewitterschirm zieht auf`);
   // Gewitterenergie mit den eigenen Messwerten nachgerechnet
-  S.local = S.sampleAgeMin != null && S.sampleAgeMin <= 15 ? localParcel(S, env?.profiles?.[0]?.levels, env?.elevation ?? 0) : null;
-  if (S.local && S.local.cape >= 500 && S.local.cape > (env?.cape ?? 0) * 1.5) up(1, `Station misst feuchtwarme Luft: lokal ${S.local.cape} J/kg Gewitterenergie (Modell ${env?.cape ?? '–'})`);
+  S.local = S.sampleAgeMin != null && S.sampleAgeMin <= 15 ? localParcel(S, env?.thermoLevels, env?.elevation ?? 0) : null;
+  if (S.local && S.local.cape >= 500 && S.local.cape > (env?.thermoNow?.sb?.cape ?? env?.cape ?? 0) * 1.5) up(1, `Station misst feuchtwarme Luft: lokal ${S.local.cape} J/kg Gewitterenergie (Modell ${env?.cape ?? '–'})`);
 
   // 4) Radar
   if (radar?.available) {
@@ -211,16 +213,12 @@ export function analyze({ samples = [], env = null, radar = null, alerts = [], n
     if (s >= 4) up(5, `DWD: ${a.event}`); else if (s === 3) up(4, `DWD: ${a.event}`); else if (s === 2 && /GEWITTER/i.test(a.event)) up(3, `DWD: ${a.event}`);
   }
 
-  // ETA-Fusion: Radar-Nowcast > Radar-Zellverfolgung > Blitzentfernungstrend
-  const etas = [];
-  if (radar?.etaHeavyMin != null) etas.push({ min: radar.etaHeavyMin, source: 'Radar-Nowcast (Starkregenkern)', confidence: 'mittel' });
-  if (radar?.motion?.etaMin != null) etas.push({ min: radar.motion.etaMin, source: 'Radar-Zellverfolgung', confidence: 'mittel' });
-  if (L.approach.etaMin != null) etas.push({ min: L.approach.etaMin, source: 'Blitzentfernung (Station)', confidence: L.approach.confidence });
-  let eta = null;
-  if (etas.length && (L.active || (radar?.stormCell && radar.stormCell.maxMmH >= 30))) {
-    const best = etas[0];
-    eta = { minutes: best.min, at: now + best.min * MIN, source: best.source, confidence: etas.length > 1 && Math.abs(etas[0].min - etas[1].min) <= 15 ? 'hoch' : best.confidence, all: etas };
-  }
+  // ETA: gewichtete Zusammenführung aller Schätzungen, mit Spanne und gelernter Korrektur
+  const est = [];
+  if (radar?.etaHeavyMin != null) est.push({ key: 'nowcast', min: radar.etaHeavyMin });
+  if (radar?.motion?.etaMin != null) est.push({ key: 'track', min: radar.motion.etaMin });
+  if (L.approach.etaMin != null) est.push({ key: 'strikes', min: L.approach.etaMin, conf: L.approach.confidence });
+  const eta = est.length && (L.active || (radar?.stormCell && radar.stormCell.maxMmH >= 30)) ? combineEta(est, now, calib) : null;
 
   // Intensitätsindex 0–100
   const score = Math.round(Math.min(100,

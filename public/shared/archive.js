@@ -55,7 +55,7 @@ export function updateEvent(ev, s, now, { minLevel = 3, radarFrame = null } = {}
   ev.forecasts ||= []; 
   if (s.eta && s.eta.minutes > 0 && s.eta.minutes <= 90 && ev.arrivalAt == null) {
     const lastF = ev.forecasts[ev.forecasts.length - 1];
-    if (!lastF || now - lastF.t >= 4 * MIN) ev.forecasts.push({ t: now, at: s.eta.at, src: s.eta.source });
+    if (!lastF || now - lastF.t >= 4 * MIN) ev.forecasts.push({ t: now, at: s.eta.at, src: s.eta.source, lo: s.eta.lo, hi: s.eta.hi, raw: (s.eta.all || []).map((x) => ({ k: x.key, at: now + x.raw * MIN })).filter((x) => x.k) });
     if (ev.forecasts.length > 40) ev.forecasts.splice(1, 1); // erste Prognose behalten
   }
   if (ev.arrivalAt == null) {
@@ -113,7 +113,13 @@ export function forecastCheck(ev) {
   const pick = lead[0] || F.filter((f) => f.t < ev.arrivalAt)[0];
   if (!pick) return { result: 'ohne Vorwarnung', arrivalAt: ev.arrivalAt, arrivalBy: ev.arrivalBy, forecasts: 0 };
   const errMin = Math.round((ev.arrivalAt - pick.at) / MIN); // + = kam später als vorhergesagt
+  // Fehler je Einzelquelle ohne Korrektur → Grundlage fürs Lernen
+  const bySrc = {};
+  for (const r of pick.raw || []) bySrc[r.k] = Math.round((ev.arrivalAt - r.at) / MIN);
+  const actualMin = Math.round((ev.arrivalAt - pick.t) / MIN);
+  const inRange = pick.lo != null ? actualMin >= pick.lo && actualMin <= pick.hi : null; // lag die echte Ankunft in der angezeigten Spanne?
   return {
+    bySrc, inRange, lo: pick.lo ?? null, hi: pick.hi ?? null,
     result: Math.abs(errMin) <= 10 ? 'Treffer' : errMin > 0 ? 'später' : 'früher',
     arrivalAt: ev.arrivalAt, arrivalBy: ev.arrivalBy, predictedAt: pick.at, madeAt: pick.t, leadMin: Math.round((ev.arrivalAt - pick.t) / MIN),
     errMin, source: pick.src, forecasts: F.length,
@@ -129,6 +135,7 @@ export function forecastStats(events) {
   return {
     n: C.length, timed: timed.length, hits: C.filter((c) => c.result === 'Treffer').length,
     missed: C.filter((c) => c.result === 'ohne Vorwarnung').length, passed: C.filter((c) => c.result === 'vorbeigezogen').length,
+    inRange: C.filter((c) => c.inRange === true).length, withRange: C.filter((c) => c.inRange != null).length,
     mae, bias, leadAvg: timed.length ? Math.round(timed.reduce((a, c) => a + c.leadMin, 0) / timed.length) : null,
   };
 }

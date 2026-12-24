@@ -1,4 +1,5 @@
 // Stormtrace – Gewitter-Umgebungsanalyse aus Open-Meteo (kostenlos, ohne Schlüssel).
+import { buildSounding, thermo, corfidi, rainPotential } from './parcel.js';
 // Reine Funktionen: laufen im Cloudflare Worker, im Browser und in den Tests.
 
 export const OPEN_METEO_HOURLY = [
@@ -15,7 +16,12 @@ export const PROFILE_LEVELS = [925, 850, 700, 600, 500, 400, 300, 250];
 for (const p of PROFILE_LEVELS) for (const v of ['wind_speed', 'wind_direction', 'geopotential_height', 'temperature']) {
   const k = `${v}_${p}hPa`; if (!OPEN_METEO_HOURLY.includes(k)) OPEN_METEO_HOURLY.push(k);
 }
-OPEN_METEO_HOURLY.push('temperature_2m', 'dew_point_2m');
+OPEN_METEO_HOURLY.push('temperature_2m', 'dew_point_2m', 'surface_pressure', 'total_column_integrated_water_vapour');
+// Druckflächen für die Thermodynamik (Temperatur, Feuchte, Höhe), feiner in der Grenzschicht
+export const THERMO_LEVELS = [1000, 975, 950, 925, 900, 850, 800, 700, 600, 500, 400, 300, 250];
+for (const p of THERMO_LEVELS) for (const v of ['temperature', 'relative_humidity', 'geopotential_height']) {
+  const k = `${v}_${p}hPa`; if (!OPEN_METEO_HOURLY.includes(k)) OPEN_METEO_HOURLY.push(k);
+}
 
 export function openMeteoUrl(lat, lon) {
   const p = new URLSearchParams({
@@ -52,7 +58,7 @@ const esat = (tC) => 6.112 * Math.exp((17.67 * tC) / (tC + 243.5));
 // Significant Hail Parameter (SPC), vereinfacht. Liefert eine grobe Hagel-Einordnung.
 // Quelle der Formel: NOAA SPC "Significant Hail Parameter". Kalibriert für die USA –
 // für Mitteleuropa nur als relativer Indikator verwenden.
-export function shipIndex({ cape, mr, lr75, t500, shear06, freezingLevel }) {
+export function shipIndex({ cape, mr, lr75, t500, shear06, freezingLevel, wbz = null }) {
   if ([cape, mr, lr75, t500, shear06].some((x) => x == null) || cape <= 0 || t500 >= 0) return 0;
   const sh = clamp(shear06, 7, 27);
   const mrC = Math.min(mr, 13.6);
@@ -60,6 +66,8 @@ export function shipIndex({ cape, mr, lr75, t500, shear06, freezingLevel }) {
   if (cape < 1300) ship *= cape / 1300;
   if (lr75 < 5.8) ship *= lr75 / 5.8;
   if (freezingLevel != null && freezingLevel < 2400) ship *= freezingLevel / 2400;
+  // Feuchtkugel-Nullgradgrenze: über ~3,5 km schmilzt Hagel deutlich, unter ~1,5 km meist kleine Körner (wenig Wachstumszone)
+  if (wbz != null) { if (wbz > 3500) ship *= clamp(1 - (wbz - 3500) / 1500, 0.3, 1); else if (wbz < 1500) ship *= clamp(wbz / 1500, 0.5, 1); }
   return Math.max(0, ship);
 }
 
@@ -139,25 +147,51 @@ export function computeEnv(om, now = Date.now()) {
   const ship = shipIndex({ cape: at('cape', iMax), mr, lr75, t500, shear06, freezingLevel: at('freezing_level_height', iMax) });
   const hail = hailFromShip(ship, hailCode);
 
+  // ---- Thermodynamik je Stunde (SB/ML/MU-CAPE mit Feuchtekorrektur, DCAPE, Feuchtkugel-Nullgradgrenze)
+  const elev = om.elevation ?? 0;
+  const thermoLevels = (i) => THERMO_LEVELS.map((p) => ({ p, t: at(`temperature_${p}hPa`, i), rh: at(`relative_humidity_${p}hPa`, i), z: at(`geopotential_height_${p}hPa`, i) != null ? at(`geopotential_height_${p}hPa`, i) - elev : null }));
+  const sndAt = (i) => buildSounding({ p: at('surface_pressure', i), t: at('temperature_2m', i), td: at('dew_point_2m', i) }, thermoLevels(i));
+  let th = null, iTh = i0;
+  for (const i of next12) {
+    const T = thermo(sndAt(i));
+    if (T && (!th || (T.mu?.cape ?? 0) > (th.mu?.cape ?? 0))) { th = T; iTh = i; }
+  }
+  const thNow = thermo(sndAt(i0));
+  // Corfidi: mittlerer Wind 850–300 hPa und Wind in 850 hPa zur Stunde der höchsten Energie
+  const mw = ['850hPa', '700hPa', '500hPa', '300hPa'].map((l) => vec(l, iTh)).filter(Boolean);
+  const mean = mw.length >= 3 ? { u: mw.reduce((a, x) => a + x.u, 0) / mw.length, v: mw.reduce((a, x) => a + x.v, 0) / mw.length } : null;
+  const corf = corfidi(mean, vec('850hPa', iTh));
+  const pwat = maxOf('total_column_integrated_water_vapour', next12);
+  const rainPot = rainPotential({ pwat, slowKmh: corf ? Math.min(corf.meanKmh, corf.upKmh) : null, cape: th?.mu?.cape });
+  // Hagel: Feuchtkugel-Nullgradgrenze statt Nullgradgrenze (hohe WBZ = Hagel schmilzt auf dem Weg nach unten)
+  const wbzM = th?.wbz ?? null;
+  const ship2 = shipIndex({ cape: th?.mu?.cape ?? at('cape', iMax), mr, lr75, t500, shear06, freezingLevel: at('freezing_level_height', iMax), wbz: wbzM });
+  const hail2 = hailFromShip(ship2, hailCode);
+  // Fallböen aus DCAPE: Abwindgeschwindigkeit √(2·DCAPE), am Boden etwa die Hälfte plus halber Zellzug
+  const dc = th?.dcape ?? null, capeUse = Math.max(capeMax12, th?.mu?.cape ?? 0);
+  const dcGust = dc != null && capeUse > 300 ? Math.round((0.5 * Math.sqrt(2 * dc) + (stormMotion ? stormMotion.speedKmh / 3.6 / 2 : 0)) * 3.6) : 0;
+
   // Gewitterwahrscheinlichkeit (Heuristik)
-  let p = clamp(capeMax12 / 1500, 0, 1) * 0.7;
+  // MU-CAPE berücksichtigt auch abgehobene (nächtliche) Gewitter, die das Bodenpaket nicht sieht
+  const capeP = Math.max(capeMax12, Math.min(th?.mu?.cape ?? 0, capeMax12 + 1500));
+  let p = clamp(capeP / 1500, 0, 1) * 0.7;
   if (liMin12 != null) p += clamp(-liMin12 / 8, 0, 1) * 0.3;
   if (cin != null && Math.abs(cin) > 150) p *= 0.6;
   if (thunderHours.length) p = Math.max(p, 0.55 + Math.min(0.3, thunderHours.length * 0.05));
-  if (capeMax12 < 50 && !thunderHours.length) p = Math.min(p, 0.05);
+  if (capeP < 50 && !thunderHours.length) p = Math.min(p, 0.05);
   const probability = Math.round(clamp(p, 0, 0.95) * 100);
 
   let organisation = 'keine';
-  if (capeMax12 >= 100) {
+  if (capeP >= 100) {
     if (shear06 == null || shear06 < 10) organisation = 'Einzelzellen (Pulsgewitter)';
-    else if (shear06 < 18 || capeMax12 < 800) organisation = 'Multizellen / Linien';
+    else if (shear06 < 18 || capeP < 800) organisation = 'Multizellen / Linien';
     else organisation = 'Superzellen möglich';
   }
 
   // Böenpotenzial: Modellböe oder grobe Abschätzung aus CAPE (w_max = sqrt(2·CAPE))
   const wmax = Math.sqrt(2 * Math.max(0, capeMax12));
   const convGust = capeMax12 > 300 ? Math.round((0.35 * wmax + (stormMotion ? stormMotion.speedKmh / 3.6 / 2 : 0)) * 3.6) : 0;
-  const gustPotentialKmh = Math.max(gustMax12 != null ? Math.round(gustMax12 * 3.6) : 0, convGust);
+  const gustPotentialKmh = Math.max(gustMax12 != null ? Math.round(gustMax12 * 3.6) : 0, convGust, dcGust);
 
   const profiles = buildProfiles(om, i0, 12);
   const kin = profiles.length ? kinematics(profiles[0].levels) : null;
@@ -177,12 +211,21 @@ export function computeEnv(om, now = Date.now()) {
     gustPotentialKmh,
     thunderHours,
     thunderToday,
-    hail,
+    hail: th ? hail2 : hail,
     organisation,
     probability,
     potential,
     potentialLabel: ['gering', 'mäßig', 'hoch', 'sehr hoch'][potential],
     elevation: om.elevation ?? null,
+    thermo: th ? { ...th, hourTime: h.time[iTh] } : null,
+    thermoNow: thNow,
+    thermoLevels: thermoLevels(i0),
+    pwat: pwat != null ? Math.round(pwat) : null,
+    corfidi: corf,
+    rainPotential: rainPot,
+    wbz: wbzM,
+    dcape: dc,
+    gustDcapeKmh: dcGust || null,
     profiles,
     kinematics: kin,
   };

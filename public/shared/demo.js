@@ -34,6 +34,9 @@ export function demoEnv() {
     stormMotion: { dirToDeg: 65, toName: 'ONO', fromName: 'WSW', speedKmh: 41 },
     gustModelKmh: 64, gustPotentialKmh: 92, thunderHours: ['16:00', '17:00', '18:00'], thunderToday: true,
     hail: { minCm: 2, maxCm: 5, label: 'großer Hagel 2–5 cm möglich', ship: 1.4 },
+    thermo: { sb: { cape: 2650, cin: -10, lcl: 1150 }, ml: { cape: 1850, cin: -25, lcl: 1320 }, mu: { cape: 2650, cin: -10, lcl: 1150, elevated: false }, dcape: 980, wbz: 2850 },
+    dcape: 980, wbz: 2850, pwat: 31, gustDcapeKmh: 92,
+    corfidi: { upKmh: 14, downKmh: 68, meanKmh: 41 }, rainPotential: { lvl: 1, label: 'erhöht', pwat: 31 },
     organisation: 'Superzellen möglich', probability: 85, potential: 3, potentialLabel: 'sehr hoch', elevation: 373,
   };
 }
