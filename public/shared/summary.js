@@ -16,6 +16,17 @@ function hhmm(ms, tz) {
 }
 function list(a) { return a.length <= 1 ? a.join('') : `${a.slice(0, -1).join(', ')} und ${a[a.length - 1]}`; }
 
+// Schwüle als Gewitter-Zutat: Taupunkt = Wasserdampf in Bodennähe (Treibstoff für Gewitter)
+function muggyText(st) {
+  if (st?.dewC == null || (st.sampleAgeMin ?? 99) > 30) return '';
+  const td = num(st.dewC);
+  if (st.dewC >= 21) return `Die Luft ist drückend schwül (Taupunkt ${td} °C): sehr viel Feuchte, kräftige Gewitter mit Starkregen sind möglich.`;
+  if (st.dewC >= 18) return `Die Luft ist sehr schwül (Taupunkt ${td} °C): reichlich Feuchte für kräftige Gewitter.`;
+  if (st.dewC >= 16.5) return `Die Luft ist schwül (Taupunkt ${td} °C): genug Feuchte für Gewitter.`;
+  if (st.dewC < 12) return `Die Luft ist eher trocken (Taupunkt ${td} °C): Gewitter bleiben dann meist schwächer.`;
+  return '';
+}
+
 export function buildSummary(s, { tz = 'Europe/Berlin' } = {}) {
   const L = s.lightning, st = s.station, e = s.env, r = s.radar;
   const near = L.nearest10Km ?? L.nearestKm;
@@ -31,12 +42,16 @@ export function buildSummary(s, { tz = 'Europe/Berlin' } = {}) {
   const comingTxt = coming.length ? `${coming[0].pre ? 'DWD-Vorabinformation' : 'Angekündigte DWD-Warnung'}: ${eventName(coming[0])}, ${windowText(coming[0], nowU, tz)}.` : '';
   if (!L.active && s.level <= 1) {
     if (!e) return { level: s.level, title: TITLES[0], text: `Derzeit keine Gewitter. Modelldaten derzeit nicht verfügbar.${comingTxt ? ' ' + comingTxt : ''}`, advice };
-    if (s.level === 0) return { level: 0, title: TITLES[0], text: `Derzeit keine Gewitter in Sicht. Gewitterpotenzial heute ${e.potentialLabel} (${e.probability} %).${comingTxt ? ' ' + comingTxt : ''}`, advice };
+    if (s.level === 0) {
+      const mt = e.probability >= 15 ? muggyText(st) : '';
+      return { level: 0, title: TITLES[0], text: `Derzeit keine Gewitter in Sicht. Gewitterpotenzial heute ${e.potentialLabel} (${e.probability} %).${mt ? ' ' + mt : ''}${comingTxt ? ' ' + comingTxt : ''}`, advice };
+    }
     const hz = [];
     if ((e.gustPotentialKmh ?? 0) >= 60) hz.push(`Böen bis ${e.gustPotentialKmh} km/h`);
     if ((e.hail?.maxCm ?? 0) >= 1) hz.push(`Hagel bis ${num(e.hail.maxCm)} cm`);
     sentences.push(`Heute sind Gewitter möglich (Wahrscheinlichkeit ${e.probability} %)${e.thunderHours?.length ? `, am ehesten ${e.thunderHours.length > 1 ? `zwischen ${e.thunderHours[0]} und ${e.thunderHours[e.thunderHours.length - 1]} Uhr` : `gegen ${e.thunderHours[0]} Uhr`}` : ''}.`);
     if (e.organisation && e.organisation !== 'keine') sentences.push(`Erwartete Form: ${e.organisation}.`);
+    const mt = muggyText(st); if (mt) sentences.push(mt);
     if (hz.length) sentences.push(`Mögliche Begleiterscheinungen: ${list(hz)}.`);
     if (comingTxt) sentences.push(comingTxt);
     return { level: 1, title: TITLES[1], text: sentences.join(' '), advice };

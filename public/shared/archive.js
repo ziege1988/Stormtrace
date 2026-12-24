@@ -38,7 +38,15 @@ export function updateEvent(ev, s, now, { minLevel = 3, radarFrame = null } = {}
   ev.nearestKm = minN(ev.nearestKm, L.nearest10Km ?? L.nearestKm);
   ev.maxGustKmh = maxN(ev.maxGustKmh, maxN(S.gustKmh, S.gustMax10));
   ev.maxRainRate = maxN(ev.maxRainRate, S.rainRate);
-  if (S.rainDaily != null) { if (ev.rainStart == null) ev.rainStart = S.rainDaily; ev.rainEnd = S.rainDaily; }
+  // Regensumme über Zuwächse des Ereigniszählers der Station (Ersatz: Tageszähler). Springt ein Zähler zurück
+  // (Mitternacht oder neues Regenereignis), zählt der neue Stand als Zuwachs – so stimmt die Summe auch über 0 Uhr.
+  const rc = S.rainEvent != null ? { src: 'event', v: S.rainEvent } : S.rainDaily != null ? { src: 'daily', v: S.rainDaily } : null;
+  if (rc) {
+    ev.rainAcc ??= 0;
+    const prev = ev.rainPrev;
+    if (prev && prev.src === rc.src) ev.rainAcc += rc.v >= prev.v ? rc.v - prev.v : rc.v;
+    ev.rainPrev = rc;
+  }
   ev.maxPressJump = Math.max(ev.maxPressJump, S.pressJump || 0);
   ev.maxTempDrop = Math.max(ev.maxTempDrop, S.tempDrop || 0);
   if (ev.tempStart == null) ev.tempStart = S.tempC;
@@ -91,7 +99,7 @@ export function summarize(ev) {
     peakLevel: ev.peakLevel, peakScore: ev.peakScore,
     strikesTotal: ev.strikesTotal, maxRatePerMin: r1(ev.maxRatePerMin), maxStrikes10: ev.maxStrikes10, nearestKm: ev.nearestKm,
     maxGustKmh: r1(ev.maxGustKmh), maxRainRate: r1(ev.maxRainRate),
-    rainSumMm: ev.rainStart != null && ev.rainEnd != null ? r1(Math.max(0, ev.rainEnd - ev.rainStart)) : null,
+    rainSumMm: ev.rainAcc != null ? r1(ev.rainAcc) : ev.rainStart != null && ev.rainEnd != null ? r1(Math.max(0, ev.rainEnd - ev.rainStart)) : null,
     maxPressJump: r1(ev.maxPressJump), maxTempDrop: r1(ev.maxTempDrop), tempStart: ev.tempStart, tempMin: ev.tempMin,
     hailMaxCm: ev.hailMaxCm, hailLabel: ev.hailLabel, hailHints: ev.hailHints, jumps: ev.jumps, outflow: ev.outflow,
     cell: ev.cell, motion: ev.motion, alerts: ev.alerts,
