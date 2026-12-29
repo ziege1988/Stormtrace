@@ -1146,34 +1146,35 @@ function drawWindRose(bins) {
     g.fillStyle = CSS('--dim'); g.textAlign = 'left'; g.fillText(`${Math.round(f * 100)}%`, cx + rr * 0.71 + 2, cy - rr * 0.71);
   }
   for (let i = 0; i < 16; i += 2) { const a = (i * 22.5 - 90) * Math.PI / 180; g.strokeStyle = CSS('--line'); g.beginPath(); g.moveTo(cx + r0 * Math.cos(a), cy + r0 * Math.sin(a)); g.lineTo(cx + R * Math.cos(a), cy + R * Math.sin(a)); g.stroke(); }
-  // Sektoren
+  // aktuelle Richtung: ganzer Sektor bis zum Rand als heller Fächer (statt Pfeil)
+  const cur = state.status?.station, cd = cur?.windDir ?? xs[xs.length - 1]?.dir;
+  const curI = cd != null ? Math.round((((cd % 360) + 360) % 360) / 22.5) % 16 : -1;
   const half = (22.5 / 2 - 1.5) * Math.PI / 180;
+  if (curI >= 0) {
+    const a = (curI * 22.5 - 90) * Math.PI / 180;
+    g.fillStyle = 'rgba(255,255,255,.16)'; g.beginPath(); g.arc(cx, cy, R, a - half, a + half); g.arc(cx, cy, r0, a + half, a - half, true); g.closePath(); g.fill();
+  }
+  // Sektoren
   sec.forEach((cls, i) => {
     const a = (i * 22.5 - 90) * Math.PI / 180; let acc = 0;
     cls.forEach((cnt, k) => {
       if (!cnt) return;
       const ra = r0 + ((R - r0) * (acc / n)) / maxF; acc += cnt;
       const rb = r0 + ((R - r0) * (acc / n)) / maxF;
-      g.fillStyle = ROSE_CLS[k].c; g.beginPath(); g.arc(cx, cy, rb, a - half, a + half); g.arc(cx, cy, ra, a + half, a - half, true); g.closePath(); g.fill();
+      g.fillStyle = i === curI ? '#ffffff' : ROSE_CLS[k].c; g.globalAlpha = i === curI ? 0.55 + 0.45 * (k + 1) / ROSE_CLS.length : 1;
+      g.beginPath(); g.arc(cx, cy, rb, a - half, a + half); g.arc(cx, cy, ra, a + half, a - half, true); g.closePath(); g.fill(); g.globalAlpha = 1;
     });
   });
   // Himmelsrichtungen
   g.fillStyle = CSS('--muted'); g.textAlign = 'center'; g.font = '600 10px ' + CSS('--mono');
   [['N', 0], ['O', 90], ['S', 180], ['W', 270]].forEach(([t, d]) => { const a = (d - 90) * Math.PI / 180; g.fillText(t, cx + (R + 8) * Math.cos(a), cy + (R + 8) * Math.sin(a) + 3.5); });
-  // aktuelle Richtung: Pfeil vom Rand zur Mitte (Wind kommt aus dieser Richtung)
-  const cur = state.status?.station, cd = cur?.windDir ?? xs[xs.length - 1]?.dir;
-  if (cd != null) {
-    const a = (cd - 90) * Math.PI / 180, ux = Math.cos(a), uy = Math.sin(a);
-    g.strokeStyle = '#ffffff'; g.fillStyle = '#ffffff'; g.lineWidth = 2;
-    g.beginPath(); g.moveTo(cx + ux * (R + 2), cy + uy * (R + 2)); g.lineTo(cx + ux * (r0 + 6), cy + uy * (r0 + 6)); g.stroke();
-    const tx = cx + ux * r0, ty = cy + uy * r0, px = -uy, py = ux;
-    g.beginPath(); g.moveTo(tx, ty); g.lineTo(tx + ux * 9 + px * 5, ty + uy * 9 + py * 5); g.lineTo(tx + ux * 9 - px * 5, ty + uy * 9 - py * 5); g.closePath(); g.fill();
-  }
   // Legende
   g.textAlign = 'left'; g.font = '9.5px ' + CSS('--mono');
   ROSE_CLS.forEach((c, k) => { const y = H - 8 - (ROSE_CLS.length - 1 - k) * 13; g.fillStyle = c.c; g.fillRect(w - legW + 2, y - 7, 8, 8); g.fillStyle = CSS('--muted'); g.fillText(c.l, w - legW + 13, y); });
   g.fillStyle = CSS('--dim'); g.fillText('km/h', w - legW + 2, H - 8 - ROSE_CLS.length * 13);
-  g.fillText('Stille', w - legW + 2, 10); g.fillStyle = CSS('--muted'); g.fillText(`${Math.round((calm / n) * 100)} %`, w - legW + 2, 22);
+  // links oben: aktuelle Richtung (weiß) und Anteil Windstille
+  if (curI >= 0) { g.fillStyle = '#ffffff'; g.fillRect(4, 3, 8, 8); g.fillStyle = CSS('--text'); g.fillText('jetzt', 15, 10); }
+  g.fillStyle = CSS('--dim'); g.fillText('Stille', 4, 24); g.fillStyle = CSS('--muted'); g.fillText(`${Math.round((calm / n) * 100)} %`, 4, 36);
   const dom = tot.indexOf(Math.max(...tot));
   $('tvv-rose').innerHTML = cd != null ? `<i style="color:#fff">jetzt</i> <b>${compassDe(cd)}</b> ${fi(cd)}° · <i>meist</i> <b>${moving.length ? compassDe(dom * 22.5) : '–'}</b>` : '–';
 }
