@@ -15,6 +15,7 @@ const SWEEP = 1;    // 0 = umlaufender Strahl aus
 //   ''          = wie in Übersicht eingestellt
 //   'anzeigen'  = zeigt auf jedem Bildschirm dessen Größe an (einmal zum Ablesen)
 //   '2560x1440' = nur auf dem Bildschirm mit dieser Größe anzeigen (in Übersicht dafür „All Displays“ wählen)
+//   '1920x1050@1920,0' = Größe und Position – für zwei Bildschirme mit gleicher Größe (Werte aus „anzeigen“ übernehmen)
 const BILDSCHIRM = '';
 // Position auf dem Schreibtisch (z. B. "top: 40px; left: 40px;")
 const POSITION = 'bottom: 40px; right: 40px;';
@@ -26,18 +27,20 @@ export const className = `${POSITION} width: ${SIZE}px; height: ${H}px; filter: 
 const url = `${BASE}/?widget=1&range=${RANGE}&sweep=${SWEEP}${TOKEN ? `&token=${encodeURIComponent(TOKEN)}` : ''}`;
 const openApp = () => run(`open -a "Stormtrace" 2>/dev/null || open "${BASE}"`);
 
-// Größe des Bildschirms, auf dem diese Widget-Kopie gerade läuft (Übersicht rendert je Bildschirm einzeln)
-const screenSize = () => `${window.innerWidth}x${window.innerHeight}`;
+// Größe und Position des Bildschirms, auf dem diese Widget-Kopie gerade läuft (Übersicht rendert je Bildschirm einzeln)
+const screenId = () => `${window.innerWidth}x${window.innerHeight}@${window.screenX},${window.screenY}`;
 const onWantedScreen = () => {
-  const m = /^(\d+)\s*[x×]\s*(\d+)$/.exec(BILDSCHIRM.trim());
+  const m = /^(\d+)\s*[x×]\s*(\d+)(?:\s*@\s*(-?\d+)\s*,\s*(-?\d+))?$/.exec(BILDSCHIRM.trim());
   if (!m) return true;
-  // Breite exakt, Höhe mit Spielraum (Menüleiste/Dock verkleinern die nutzbare Höhe je nach Bildschirm)
-  return Math.abs(window.innerWidth - +m[1]) <= 2 && Math.abs(window.innerHeight - +m[2]) <= 80;
+  // Breite exakt, Höhe mit Spielraum (Menüleiste/Dock); Position (falls angegeben) mit kleinem Spielraum
+  const size = Math.abs(window.innerWidth - +m[1]) <= 2 && Math.abs(window.innerHeight - +m[2]) <= 80;
+  const pos = m[3] == null || (Math.abs(window.screenX - +m[3]) <= 40 && Math.abs(window.screenY - +m[4]) <= 80);
+  return size && pos;
 };
 
 export const render = () => BILDSCHIRM.trim() === 'anzeigen' ? (
   <div style={{ font: '600 16px -apple-system, sans-serif', color: '#fff', background: 'rgba(0,0,0,.75)', padding: '10px 14px', borderRadius: 8 }}>
-    Dieser Bildschirm: {screenSize()}
+    Dieser Bildschirm: {screenId()}
   </div>
 ) : !onWantedScreen() ? null : (
   <div style={{ position: 'relative', width: SIZE, height: H }}>
