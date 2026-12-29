@@ -237,16 +237,16 @@ Links stehen die Werte deiner Station mit Verlaufsgrafiken (6, 24 oder 48 Stunde
 Die Handy- und PC-Ansicht ändert sich dadurch nicht. So richtest du es ein:
 
 1. In Home Assistant ein neues Dashboard oder eine neue Ansicht anlegen. Als Ansichtstyp **„Panel (einzelne Karte)“** wählen, damit die Karte den ganzen Bildschirm nutzt.
-2. Eine Karte **„Webseite“** hinzufügen und auf **„Code-Editor“** umschalten. Dort einfügen und `DEIN-APP-PASSWORT` ersetzen:
+2. Eine Karte **„Webseite“** hinzufügen und auf **„Code-Editor“** umschalten. Dort einfügen:
    ```yaml
    type: iframe
-   url: https://DEINE-APP-ADRESSE/?tablet=1&token=DEIN-APP-PASSWORT
+   url: https://DEINE-APP-ADRESSE/?tablet=1
    aspect_ratio: 62%
    ```
-3. Speichern und das Tablet ins Querformat drehen.
+3. Speichern und das Tablet ins Querformat drehen. Beim ersten Öffnen fragt die Ansicht nach dem App-Passwort und merkt es sich auf dem Tablet.
 
 Zusätze für die Adresse: `&hours=48` (Verlauf startet mit 48 h), `&sweep=1` (umlaufender Radarstrahl; ist auf dem Tablet zum Stromsparen aus).
-Das Passwort steht in der Home-Assistant-Konfiguration. Wer dort Admin ist, kann es sehen.
+`aspect_ratio` so anpassen, dass die Ansicht genau bis zum unteren Rand reicht (Fire HD 10 meist 54–60 %).
 
 **Einstellungen, die ich für dich ändern kann** (sag mir einfach, was du möchtest):
 

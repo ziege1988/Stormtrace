@@ -65,7 +65,8 @@ async function load(refresh = false) {
       return;
     }
     if (TABLET) { // im Tablet-Modus nie still auf die Demo ausweichen
-      return showError(/401|unauthorized|token/i.test(e.message) ? 'Keine Verbindung: App-Passwort in der Adresse (token=…) stimmt nicht. Sonderzeichen wie & # + % ? müssen kodiert werden.' : 'Keine Verbindung zum Stormtrace-Server: ' + e.message);
+      if (/401|unauthorized|token/i.test(e.message)) return askTabletToken();
+      return showError('Keine Verbindung zum Stormtrace-Server: ' + e.message);
     }
     if (!cfg.base && !localStorage.getItem('st.everConnected')) return loadDemo();
     showError('Keine Verbindung zum Stormtrace-Server: ' + e.message);
@@ -138,6 +139,25 @@ function demoArchive(now) {
   ].filter(Boolean);
 }
 
+// Tablet: App-Passwort einmal direkt eingeben, wird auf diesem Gerät gespeichert (keine Sonderzeichen-Probleme in der Adresse)
+function askTabletToken() {
+  const b = $('error-banner');
+  if (b.querySelector('#tv-pw')) return;
+  b.hidden = false;
+  b.innerHTML = `<b>App-Passwort eingeben</b> (wird nur auf diesem Gerät gespeichert)${QS.has('token') ? ' – bitte zuerst <code>&token=…</code> aus der Adresse in Home Assistant entfernen' : ''}:
+    <input id="tv-pw" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" style="margin:0 6px;padding:4px 8px;min-width:220px">
+    <button id="tv-pw-ok" style="padding:4px 12px">Verbinden</button>
+    <span id="tv-pw-msg" class="dim"></span>`;
+  const go = async () => {
+    const v = $('tv-pw').value.trim(); if (!v) return;
+    $('tv-pw-msg').textContent = 'prüfe …';
+    const r = await fetch(`${cfg.base}/api/status`, { headers: { 'x-stormtrace-token': v } }).catch(() => null);
+    if (r && r.ok) { localStorage.setItem('st.token', v); localStorage.setItem('st.everConnected', '1'); location.reload(); }
+    else $('tv-pw-msg').textContent = r && r.status === 401 ? 'Passwort falsch' : 'Server nicht erreichbar';
+  };
+  $('tv-pw-ok').addEventListener('click', go);
+  $('tv-pw').addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+}
 function showError(msg) { const b = $('error-banner'); b.textContent = msg; b.hidden = false; }
 
 // ============================================================ Tabs
