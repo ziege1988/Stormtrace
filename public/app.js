@@ -1075,7 +1075,7 @@ function setupTablet() {
   // Diagramm-Gerüst
   const box = (id, title, cls = '') => `<div class="tvc ${cls}"><div class="tvc-h"><b>${title}</b><span class="tvc-v mono" id="tvv-${id}"></span></div><canvas id="tvc-${id}"></canvas></div>`;
   const by = Object.fromEntries(TV_CHARTS.map((c) => [c.id, c]));
-  $('tv-charts').innerHTML = box('temp', by.temp.title, 'span2') + box('rose', 'Windrichtung') + ['wind', 'gust', 'press', 'rain', 'sun', 'strike'].map((id) => box(id, by[id].title)).join('');
+  $('tv-charts').innerHTML = box('temp', by.temp.title, 'span2') + box('press', by.press.title) + box('wind', by.wind.title) + box('gust', by.gust.title) + box('rose', 'Windrichtung') + ['rain', 'sun', 'strike'].map((id) => box(id, by[id].title)).join('');
 }
 
 const TV_CHARTS = [
