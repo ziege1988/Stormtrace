@@ -22,7 +22,7 @@ const POSITION = 'bottom: 40px; right: 40px;';
 
 export const refreshFrequency = false; // die Seite aktualisiert sich selbst jede Minute
 const H = SIZE + 46;
-export const className = `${POSITION} width: ${SIZE}px; height: ${H}px; filter: drop-shadow(0 8px 24px rgba(0,0,0,.45));`;
+export const className = `${POSITION} filter: drop-shadow(0 8px 24px rgba(0,0,0,.45));`;
 
 const url = `${BASE}/?widget=1&range=${RANGE}&sweep=${SWEEP}${TOKEN ? `&token=${encodeURIComponent(TOKEN)}` : ''}`;
 const openApp = () => run(`open -a "Stormtrace" 2>/dev/null || open "${BASE}"`);
@@ -40,7 +40,7 @@ const onWantedScreen = () => {
 
 export const render = () => BILDSCHIRM.trim() === 'anzeigen' ? (
   <div style={{ font: '600 16px -apple-system, sans-serif', color: '#fff', background: 'rgba(0,0,0,.75)', padding: '10px 14px', borderRadius: 8 }}>
-    Dieser Bildschirm: {screenId()}
+    Dieser Bildschirm: <span style={{ whiteSpace: 'nowrap' }}>{screenId()}</span>
   </div>
 ) : !onWantedScreen() ? null : (
   <div style={{ position: 'relative', width: SIZE, height: H }}>
