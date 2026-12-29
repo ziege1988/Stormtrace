@@ -28,7 +28,7 @@ if (TABLET) document.documentElement.classList.add('tablet');
 const cfg = {
   get base() { return (QS.get('base') || localStorage.getItem('st.base') || '').replace(/\/$/, ''); },
   get token() { return QS.get('token') || localStorage.getItem('st.token') || ''; },
-  get demo() { return QS.has('demo') || (!WIDGET && localStorage.getItem('st.demo') === '1'); },
+  get demo() { return QS.has('demo') || (!WIDGET && !QS.has('tablet') && localStorage.getItem('st.demo') === '1'); },
 };
 const hm = (ms) => new Date(ms).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 const dmy = (ms) => new Date(ms).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' });
@@ -63,6 +63,9 @@ async function load(refresh = false) {
     if (WIDGET) { // im Widget nie still auf die Demo ausweichen
       $('wline').innerHTML = `<div class="w1"><b>Keine Verbindung</b></div><div class="w2">${/401|unauthorized/i.test(e.message) ? 'App-Passwort (TOKEN) im Widget prüfen' : esc(e.message)}</div>`;
       return;
+    }
+    if (TABLET) { // im Tablet-Modus nie still auf die Demo ausweichen
+      return showError(/401|unauthorized|token/i.test(e.message) ? 'Keine Verbindung: App-Passwort in der Adresse (token=…) stimmt nicht. Sonderzeichen wie & # + % ? müssen kodiert werden.' : 'Keine Verbindung zum Stormtrace-Server: ' + e.message);
     }
     if (!cfg.base && !localStorage.getItem('st.everConnected')) return loadDemo();
     showError('Keine Verbindung zum Stormtrace-Server: ' + e.message);
