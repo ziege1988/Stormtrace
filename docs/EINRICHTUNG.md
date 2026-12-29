@@ -228,6 +228,7 @@ Nichts davon ist nötig, damit Stormtrace funktioniert. Sag Bescheid, dann führ
 - **Als App ins Dock:** App-Adresse öffnen → Menü **Ablage → „Zum Dock hinzufügen“**.
 - **Push am Mac:** die Dock-App öffnen → ⚙ → **„Push auf diesem Gerät aktivieren“**.
 - **Rundes Radar-Widget auf dem Schreibtisch:** mit dem kostenlosen Programm [Übersicht](https://tracesof.net/uebersicht/) in drei Größen: [klein](../widgets/uebersicht/stormtrace-radar-klein.jsx), [mittel](../widgets/uebersicht/stormtrace-radar-mittel.jsx), [groß](../widgets/uebersicht/stormtrace-radar-gross.jsx). Es zeigt nur das Radar und die aktuelle Warnung. Ein Klick darauf öffnet die App.
+  Springt das Widget nach einem Neustart auf einen anderen Bildschirm: In der Widget-Datei `BILDSCHIRM = 'anzeigen'` eintragen und speichern. Jeder Bildschirm zeigt dann seine Größe. Die Größe deines Wunsch-Bildschirms eintragen, z. B. `BILDSCHIRM = '2560x1440'`, und in Übersicht beim Widget „All Displays“ wählen.
 
 **iPhone-Widget (Home- und Sperrbildschirm):** mit der App **Scriptable** und [`widgets/scriptable/Stormtrace.js`](../widgets/scriptable/Stormtrace.js).
 

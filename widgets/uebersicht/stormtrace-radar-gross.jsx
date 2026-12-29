@@ -11,6 +11,11 @@ const TOKEN = '';   // dein App-Passwort (APP_TOKEN)
 const RANGE = 50;   // Radarradius: 25, 50 oder 100 km
 const SIZE = 460;   // Durchmesser in Pixeln
 const SWEEP = 1;    // 0 = umlaufender Strahl aus
+// Fester Bildschirm (Übersicht vergisst seine Bildschirm-Zuordnung manchmal nach Neustart/Ruhezustand):
+//   ''          = wie in Übersicht eingestellt
+//   'anzeigen'  = zeigt auf jedem Bildschirm dessen Größe an (einmal zum Ablesen)
+//   '2560x1440' = nur auf dem Bildschirm mit dieser Größe anzeigen (in Übersicht dafür „All Displays“ wählen)
+const BILDSCHIRM = '';
 // Position auf dem Schreibtisch (z. B. "top: 40px; left: 40px;")
 const POSITION = 'bottom: 40px; right: 40px;';
 
@@ -21,7 +26,20 @@ export const className = `${POSITION} width: ${SIZE}px; height: ${H}px; filter: 
 const url = `${BASE}/?widget=1&range=${RANGE}&sweep=${SWEEP}${TOKEN ? `&token=${encodeURIComponent(TOKEN)}` : ''}`;
 const openApp = () => run(`open -a "Stormtrace" 2>/dev/null || open "${BASE}"`);
 
-export const render = () => (
+// Größe des Bildschirms, auf dem diese Widget-Kopie gerade läuft (Übersicht rendert je Bildschirm einzeln)
+const screenSize = () => `${window.innerWidth}x${window.innerHeight}`;
+const onWantedScreen = () => {
+  const m = /^(\d+)\s*[x×]\s*(\d+)$/.exec(BILDSCHIRM.trim());
+  if (!m) return true;
+  // Breite exakt, Höhe mit Spielraum (Menüleiste/Dock verkleinern die nutzbare Höhe je nach Bildschirm)
+  return Math.abs(window.innerWidth - +m[1]) <= 2 && Math.abs(window.innerHeight - +m[2]) <= 80;
+};
+
+export const render = () => BILDSCHIRM.trim() === 'anzeigen' ? (
+  <div style={{ font: '600 16px -apple-system, sans-serif', color: '#fff', background: 'rgba(0,0,0,.75)', padding: '10px 14px', borderRadius: 8 }}>
+    Dieser Bildschirm: {screenSize()}
+  </div>
+) : !onWantedScreen() ? null : (
   <div style={{ position: 'relative', width: SIZE, height: H }}>
     <iframe src={url} style={{ width: SIZE, height: H, border: 0, background: 'transparent' }} allowTransparency="true" />
     <div onClick={openApp} title="Stormtrace öffnen" style={{ position: 'absolute', inset: 0, cursor: 'pointer' }} />
