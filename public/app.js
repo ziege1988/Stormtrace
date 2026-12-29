@@ -1073,13 +1073,16 @@ function setupTablet() {
     b.addEventListener('click', () => { tvHours = +b.dataset.h; document.querySelectorAll('#tv-range button').forEach((x) => x.classList.toggle('on', x === b)); drawTvCharts(); });
   });
   // Diagramm-Gerüst
-  $('tv-charts').innerHTML = TV_CHARTS.map((c) => `<div class="tvc"><div class="tvc-h"><b>${c.title}</b><span class="tvc-v mono" id="tvv-${c.id}"></span></div><canvas id="tvc-${c.id}"></canvas></div>`).join('');
+  const box = (id, title, cls = '') => `<div class="tvc ${cls}"><div class="tvc-h"><b>${title}</b><span class="tvc-v mono" id="tvv-${id}"></span></div><canvas id="tvc-${id}"></canvas></div>`;
+  const by = Object.fromEntries(TV_CHARTS.map((c) => [c.id, c]));
+  $('tv-charts').innerHTML = box('temp', by.temp.title, 'span2') + box('rose', 'Windrichtung') + ['wind', 'gust', 'press', 'rain', 'sun', 'strike'].map((id) => box(id, by[id].title)).join('');
 }
 
 const TV_CHARTS = [
   { id: 'temp', title: 'Temperatur', unit: '°C', dec: 1, minSpan: 4, series: [{ k: 'T', label: 'Temp.', color: '#ef9a6a', area: true }, { k: 'Td', label: 'Taupunkt', color: '#5fd38d' }] },
   { id: 'press', title: 'Luftdruck', unit: 'hPa', dec: 1, minSpan: 4, series: [{ k: 'p', label: '', color: '#b39ddb', area: true }] },
-  { id: 'wind', title: 'Wind & Böen', unit: 'km/h', dec: 0, min: 0, minSpan: 20, thresh: 60, series: [{ k: 'g', label: 'Böe', color: '#56c2e6' }, { k: 'w', label: 'Mittel', color: '#2b6f8c', area: true }] },
+  { id: 'wind', title: 'Wind', unit: 'km/h', dec: 0, min: 0, minSpan: 10, series: [{ k: 'w', label: 'Mittel', color: '#3aa0c8', area: true }] },
+  { id: 'gust', title: 'Böen', unit: 'km/h', dec: 0, min: 0, minSpan: 20, thresh: 60, series: [{ k: 'g', label: 'Böe', color: '#56c2e6', area: true }] },
   { id: 'rain', title: 'Niederschlag', unit: 'mm/h', dec: 1, min: 0, minSpan: 2, series: [{ k: 'rr', label: 'Rate', color: '#4f8fe0', kind: 'bars' }], sec: { k: 'rd', label: 'Tag', color: '#9fc0ef', unit: 'mm', dec: 1, min: 0, minSpan: 2 } },
   { id: 'sun', title: 'Sonne & UV', unit: 'W/m²', dec: 0, min: 0, minSpan: 100, series: [{ k: 'sol', label: 'Sonne', color: '#e8b33a', area: true }], sec: { k: 'uv', label: 'UV', color: '#c58cff', dec: 1, min: 0, minSpan: 3 } },
   { id: 'strike', title: 'Blitze', unit: '/10′', dec: 0, min: 0, minSpan: 4, series: [{ k: 'n', label: 'Anzahl', color: '#e8d33a', kind: 'bars' }], sec: { k: 'd', label: 'Entf.', color: '#ff7b7b', unit: 'km', dec: 0, kind: 'dots', min: 0, max: 40, inv: true } },
@@ -1115,12 +1118,70 @@ function drawTvCharts() {
     $(`tvv-${c.id}`).innerHTML = `${parts.join(' · ')} <span class="u">${c.unit}</span>${mm ? `<span class="mm">${mm}</span>` : ''}`;
     drawTvChart(cv, c, vis, t0, t1);
   }
+  drawWindRose(bins.filter((b) => b.t >= t0));
+}
+
+// Windrose: Häufigkeit je Richtung (16 Sektoren, woher der Wind kommt), gestapelt nach Mittelwind
+const ROSE_CLS = [{ lo: 0, c: '#1f5f7a', l: '<10' }, { lo: 10, c: '#3aa0c8', l: '10–20' }, { lo: 20, c: '#7fd0ea', l: '20–30' }, { lo: 30, c: '#e8b33a', l: '30–50' }, { lo: 50, c: '#ff6b6b', l: '≥50' }];
+function drawWindRose(bins) {
+  const cv = $('tvc-rose'); if (!cv) return;
+  const H = Math.max(70, cv.parentElement.clientHeight - 22);
+  const { g, w } = canvasCtx(cv, H);
+  const xs = bins.filter((b) => b.dir != null && b.w != null);
+  const calm = xs.filter((b) => b.w < 2).length, moving = xs.filter((b) => b.w >= 2);
+  const sec = Array.from({ length: 16 }, () => ROSE_CLS.map(() => 0));
+  for (const b of moving) {
+    const i = Math.round((((b.dir % 360) + 360) % 360) / 22.5) % 16;
+    let k = ROSE_CLS.length - 1; while (k > 0 && b.w < ROSE_CLS[k].lo) k--;
+    sec[i][k]++;
+  }
+  const n = xs.length || 1, tot = sec.map((a) => a.reduce((p, q) => p + q, 0)), maxF = Math.max(...tot, 1) / n;
+  const legW = 54, cx = (w - legW) / 2, cy = H / 2, R = Math.min(cx, cy) - 13, r0 = R * 0.14;
+  g.font = '10px ' + CSS('--mono'); g.lineWidth = 1;
+  // Ringe mit Prozent
+  const ringStep = [0.05, 0.1, 0.2, 0.25, 0.5].find((st) => maxF / st <= 4) || 0.5;
+  for (let f = ringStep; f <= maxF + 1e-9; f += ringStep) {
+    const rr = r0 + ((R - r0) * f) / maxF;
+    g.strokeStyle = CSS('--line'); g.beginPath(); g.arc(cx, cy, rr, 0, 7); g.stroke();
+    g.fillStyle = CSS('--dim'); g.textAlign = 'left'; g.fillText(`${Math.round(f * 100)}%`, cx + rr * 0.71 + 2, cy - rr * 0.71);
+  }
+  for (let i = 0; i < 16; i += 2) { const a = (i * 22.5 - 90) * Math.PI / 180; g.strokeStyle = CSS('--line'); g.beginPath(); g.moveTo(cx + r0 * Math.cos(a), cy + r0 * Math.sin(a)); g.lineTo(cx + R * Math.cos(a), cy + R * Math.sin(a)); g.stroke(); }
+  // Sektoren
+  const half = (22.5 / 2 - 1.5) * Math.PI / 180;
+  sec.forEach((cls, i) => {
+    const a = (i * 22.5 - 90) * Math.PI / 180; let acc = 0;
+    cls.forEach((cnt, k) => {
+      if (!cnt) return;
+      const ra = r0 + ((R - r0) * (acc / n)) / maxF; acc += cnt;
+      const rb = r0 + ((R - r0) * (acc / n)) / maxF;
+      g.fillStyle = ROSE_CLS[k].c; g.beginPath(); g.arc(cx, cy, rb, a - half, a + half); g.arc(cx, cy, ra, a + half, a - half, true); g.closePath(); g.fill();
+    });
+  });
+  // Himmelsrichtungen
+  g.fillStyle = CSS('--muted'); g.textAlign = 'center'; g.font = '600 10px ' + CSS('--mono');
+  [['N', 0], ['O', 90], ['S', 180], ['W', 270]].forEach(([t, d]) => { const a = (d - 90) * Math.PI / 180; g.fillText(t, cx + (R + 8) * Math.cos(a), cy + (R + 8) * Math.sin(a) + 3.5); });
+  // aktuelle Richtung: Pfeil vom Rand zur Mitte (Wind kommt aus dieser Richtung)
+  const cur = state.status?.station, cd = cur?.windDir ?? xs[xs.length - 1]?.dir;
+  if (cd != null) {
+    const a = (cd - 90) * Math.PI / 180, ux = Math.cos(a), uy = Math.sin(a);
+    g.strokeStyle = '#ffffff'; g.fillStyle = '#ffffff'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(cx + ux * (R + 2), cy + uy * (R + 2)); g.lineTo(cx + ux * (r0 + 6), cy + uy * (r0 + 6)); g.stroke();
+    const tx = cx + ux * r0, ty = cy + uy * r0, px = -uy, py = ux;
+    g.beginPath(); g.moveTo(tx, ty); g.lineTo(tx + ux * 9 + px * 5, ty + uy * 9 + py * 5); g.lineTo(tx + ux * 9 - px * 5, ty + uy * 9 - py * 5); g.closePath(); g.fill();
+  }
+  // Legende
+  g.textAlign = 'left'; g.font = '9.5px ' + CSS('--mono');
+  ROSE_CLS.forEach((c, k) => { const y = H - 8 - (ROSE_CLS.length - 1 - k) * 13; g.fillStyle = c.c; g.fillRect(w - legW + 2, y - 7, 8, 8); g.fillStyle = CSS('--muted'); g.fillText(c.l, w - legW + 13, y); });
+  g.fillStyle = CSS('--dim'); g.fillText('km/h', w - legW + 2, H - 8 - ROSE_CLS.length * 13);
+  g.fillText('Stille', w - legW + 2, 10); g.fillStyle = CSS('--muted'); g.fillText(`${Math.round((calm / n) * 100)} %`, w - legW + 2, 22);
+  const dom = tot.indexOf(Math.max(...tot));
+  $('tvv-rose').innerHTML = cd != null ? `<i style="color:#fff">jetzt</i> <b>${compassDe(cd)}</b> ${fi(cd)}° · <i>meist</i> <b>${moving.length ? compassDe(dom * 22.5) : '–'}</b>` : '–';
 }
 
 function drawTvChart(cv, c, bins, t0, t1) {
   const H = Math.max(70, cv.parentElement.clientHeight - 22);
   const { g, w } = canvasCtx(cv, H);
-  const padL = 40, padR = c.sec ? 36 : 8, top = 6, bot = 16, ih = H - top - bot, iw = w - padL - padR;
+  const padL = 40, padR = c.sec ? 36 : 8, top = 6, bot = 20, ih = H - top - bot, iw = w - padL - padR;
   const X = (t) => padL + ((t - t0) / (t1 - t0)) * iw;
   const range = (keys, o) => {
     const v = bins.flatMap((b) => keys.map((k) => b[k])).filter((x) => x != null);

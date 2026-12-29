@@ -328,7 +328,8 @@ html.tablet #now-panel .now .v { font-size: 21px; }
 html.tablet #now-panel .now .s { -webkit-line-clamp: 1; min-height: 1.3em; }
 /* Verlaufsgrafiken 2 × 3 */
 .tv-charts-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.tv-charts { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.tv-charts { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.tvc.span2 { grid-column: span 2; }
 .tvc { min-height: 0; overflow: hidden; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px 2px; background: #0c1118; }
 .tvc canvas { display: block; width: 100%; }
 .tvc-h { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; font-size: 11px; height: 18px; white-space: nowrap; overflow: hidden; }

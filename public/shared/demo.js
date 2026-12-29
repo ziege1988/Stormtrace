@@ -123,7 +123,7 @@ export function demoHist(now = Date.now()) {
     bins.push({
       t, T: Math.round(T * 10) / 10, Td: Math.round(Td * 10) / 10, H: Math.round(100 * Math.exp((17.6 * Td) / (243 + Td) - (17.6 * T) / (243 + T))), F: Math.round((T + (Td > 16 ? 1.5 : 0)) * 10) / 10,
       p: Math.round((1014.5 - k * 7 + 0.6 * Math.sin((h / 12) * Math.PI)) * 10) / 10,
-      w: Math.round((5 + 7 * sun + 2 * Math.sin(t / 7e5)) * 10) / 10, g: Math.round(12 + 16 * sun + 4 * Math.abs(Math.sin(t / 5e5))), dir: 240,
+      w: Math.round((5 + 7 * sun + 2 * Math.sin(t / 7e5)) * 10) / 10, g: Math.round(12 + 16 * sun + 4 * Math.abs(Math.sin(t / 5e5))), dir: Math.round((250 + 45 * Math.sin(t / 9e6) + 25 * Math.sin(t / 1.3e6) + 360) % 360),
       rr: 0, rd: 0, sol: Math.round(820 * sun ** 1.3 * (0.85 + 0.15 * Math.sin(t / 9e5))), uv: Math.round(7.5 * sun ** 1.6 * 10) / 10,
       bgt: Math.round((T + 11 * sun) * 10) / 10, n: 0, d: null,
     });
