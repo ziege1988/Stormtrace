@@ -110,3 +110,23 @@ export function demoProfiles(buildProfiles, kinematics, now = Date.now()) {
   const profiles = buildProfiles(om, 0, n);
   return { profiles, kinematics: kinematics(profiles[0].levels) };
 }
+
+// 48-h-Verlauf für den Tablet-Modus im Demo (Tagesgang, Druckfall, Gewitter am Ende kommt aus demoSamples)
+export function demoHist(now = Date.now()) {
+  const BIN = 10 * MIN, end = Math.floor((now - 72 * MIN) / BIN) * BIN, bins = [];
+  for (let t = end - 48 * 60 * MIN; t <= end; t += BIN) {
+    const d = new Date(t), h = d.getHours() + d.getMinutes() / 60;
+    const day = Math.cos(((h - 15) / 24) * 2 * Math.PI);           // 1 um 15 Uhr, −1 um 3 Uhr
+    const sun = Math.max(0, Math.sin(((h - 5.5) / 15) * Math.PI)); // 5:30–20:30
+    const k = (t - (end - 48 * 60 * MIN)) / (48 * 60 * MIN);
+    const T = 21.5 + 7.5 * day + k * 1.5, Td = 16.5 + 1.2 * Math.sin(h / 3) + k * 2.5;
+    bins.push({
+      t, T: Math.round(T * 10) / 10, Td: Math.round(Td * 10) / 10, H: Math.round(100 * Math.exp((17.6 * Td) / (243 + Td) - (17.6 * T) / (243 + T))), F: Math.round((T + (Td > 16 ? 1.5 : 0)) * 10) / 10,
+      p: Math.round((1014.5 - k * 7 + 0.6 * Math.sin((h / 12) * Math.PI)) * 10) / 10,
+      w: Math.round((5 + 7 * sun + 2 * Math.sin(t / 7e5)) * 10) / 10, g: Math.round(12 + 16 * sun + 4 * Math.abs(Math.sin(t / 5e5))), dir: 240,
+      rr: 0, rd: 0, sol: Math.round(820 * sun ** 1.3 * (0.85 + 0.15 * Math.sin(t / 9e5))), uv: Math.round(7.5 * sun ** 1.6 * 10) / 10,
+      bgt: Math.round((T + 11 * sun) * 10) / 10, n: 0, d: null,
+    });
+  }
+  return { bins };
+}

@@ -310,3 +310,52 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
 .tbl .ok { color: #5fd38d; } .tbl .off { color: var(--accent); }
 #push-fix { margin-left: 6px; padding: 2px 8px; font-size: 11px; border: 1px solid #f2aab4; background: transparent; color: #f2aab4; border-radius: 3px; cursor: pointer; }
 .dim { color: var(--dim); }
+
+/* ===================== TABLET-MODUS (?tablet=1) – nur aktiv mit html.tablet, Handy/PC bleiben unberührt ===================== */
+html.tablet, html.tablet body { height: 100%; overflow: hidden; }
+html.tablet body { display: flex; flex-direction: column; }
+html.tablet .hdr { position: static; padding: 4px 10px; }
+html.tablet .tabs, html.tablet main, html.tablet #btn-settings, html.tablet #push-banner { display: none !important; }
+html.tablet .note { margin: 4px 8px 0; }
+.tv { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(340px, 31vw, 430px); gap: 8px; padding: 6px 8px 8px; }
+.tv[hidden] { display: none; }
+.tv-left, .tv-right { display: flex; flex-direction: column; gap: 6px; min-height: 0; min-width: 0; }
+.tv .panel { margin: 0; }
+/* Stationskacheln: 5 Spalten, 2 Reihen */
+html.tablet #now-panel .now { grid-template-columns: repeat(5, 1fr); }
+html.tablet #now-panel .now > div { padding: 5px 8px 6px; }
+html.tablet #now-panel .now .v { font-size: 21px; }
+html.tablet #now-panel .now .s { -webkit-line-clamp: 1; min-height: 1.3em; }
+/* Verlaufsgrafiken 2 × 3 */
+.tv-charts-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.tv-charts { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.tvc { min-height: 0; overflow: hidden; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px 2px; background: #0c1118; }
+.tvc canvas { display: block; width: 100%; }
+.tvc-h { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; font-size: 11px; height: 18px; white-space: nowrap; overflow: hidden; }
+.tvc-h > b { font-size: 11px; letter-spacing: .5px; text-transform: uppercase; color: var(--muted); }
+.tvc-v { font-size: 11.5px; color: var(--text); overflow: hidden; text-overflow: ellipsis; }
+.tvc-v i { font-style: normal; font-size: 10px; }
+.tvc-v .u { color: var(--dim); font-size: 10px; }
+.tvc-v .mm { margin-left: 8px; color: var(--dim); font-size: 10px; }
+#tv-range button { padding: 1px 8px; }
+/* Rechte Spalte: Radar so groß, wie die Höhe erlaubt */
+html.tablet .sonar { aspect-ratio: 1 / 1.16; width: min(100%, calc((100vh - 345px) / 1.16)); margin: 0 auto; }
+html.tablet #radar-panel { flex-shrink: 0; }
+html.tablet .tv-storm, html.tablet .statusbar { flex-shrink: 0; }
+html.tablet #radar-panel .legend-wrap { display: none; }
+html.tablet #radar-panel .tl { padding: 3px 8px; }
+html.tablet .statusbar { margin: 0; }
+.tv-storm { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.tv-storm > div { background: var(--panel); padding: 4px 7px 5px; display: flex; flex-direction: column; min-width: 0; }
+.tv-storm .k { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv-storm .v { font-size: 15px; font-weight: 600; white-space: nowrap; }
+.tv-storm .s { font-size: 9.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv-storm .hot .v { color: #ff6b6b; } .tv-storm .warm .v { color: var(--accent); }
+html.tablet #dwd { margin: 0; max-height: 76px; overflow: auto; flex-shrink: 0; font-size: 11.5px; }
+html.tablet #dwd .dd { display: none; }
+html.tablet #warnbox { flex: 1; min-height: 70px; overflow: auto; margin: 0; }
+html.tablet #warnbox .src { display: none; }
+html.tablet .hud { font-size: 9.5px; }
+html.tablet .hud .big { font-size: 13px; }
+@media (min-width: 1200px) and (min-height: 720px) { html.tablet .hud { font-size: 10.5px; } html.tablet .hud .big { font-size: 15px; } }
+.tv-storm .v { font-size: clamp(12px, 1.15vw, 15px); }

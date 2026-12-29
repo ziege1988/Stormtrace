@@ -20,6 +20,7 @@ schickt Warnungen mit passender Priorität aufs Handy und auf den Mac.
 | **Scriptable-Widget** (`widgets/scriptable/`) | iPhone-Home- und Sperrbildschirm, unter macOS 14+ auch auf dem Mac-Schreibtisch | kostenlose App |
 | **SwiftBar-Plugin** (`widgets/swiftbar/`) | Mac-Menüleiste: `⚡ 8 km · 16′` | kostenlos |
 | **Übersicht-Widget** (`widgets/uebersicht/`) | Mac-Desktop-Widget | kostenlos |
+| **Tablet-Ansicht** (`?tablet=1`) | Querformat-Dashboard ohne Push, z. B. als Webseiten-Karte in Home Assistant: Stationswerte mit 6/24/48-h-Verlaufsgrafiken, Radar, Gewitterdaten, Warnung | kostenlos |
 
 ### Datenquellen
 

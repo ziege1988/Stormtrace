@@ -33,6 +33,19 @@
   <div id="error-banner" class="note err" hidden></div>
   <div id="push-banner" class="note err" hidden><span id="push-banner-txt"></span> <button class="btn sm" id="push-fix">Neu aktivieren</button></div>
 
+  <!-- ======================= TABLET (?tablet=1, z. B. Home Assistant auf Fire HD 10) ======================= -->
+  <section id="tv" class="tv" hidden>
+    <div class="tv-left" id="tv-left">
+      <div class="panel tv-charts-wrap">
+        <div class="ph">Verlauf Station <span class="ph-r seg mono" id="tv-range"><button data-h="6">6 h</button><button data-h="24" class="on">24 h</button><button data-h="48">48 h</button></span></div>
+        <div class="tv-charts" id="tv-charts"></div>
+      </div>
+    </div>
+    <div class="tv-right" id="tv-right">
+      <div class="tv-storm mono" id="tv-storm"></div>
+    </div>
+  </section>
+
   <main>
     <!-- ======================= LIVE ======================= -->
     <section id="tab-live" class="tab on">
@@ -44,7 +57,7 @@
       <div id="dwd" class="dwd" hidden></div>
 
       <div class="live-top">
-        <div class="panel flush">
+        <div class="panel flush" id="radar-panel">
           <div class="sonar" id="sonar">
             <div id="map"></div>
             <div class="sweep" id="sweep"></div>
@@ -82,7 +95,7 @@
         </div>
       </div>
 
-      <div class="panel">
+      <div class="panel" id="now-panel">
         <div class="ph">Aktuell · Station <span class="ph-r mono" id="age"></span></div>
         <div class="now" id="now"></div>
       </div>

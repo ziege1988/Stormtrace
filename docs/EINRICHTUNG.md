@@ -231,6 +231,22 @@ Nichts davon ist nötig, damit Stormtrace funktioniert. Sag Bescheid, dann führ
 
 **iPhone-Widget (Home- und Sperrbildschirm):** mit der App **Scriptable** und [`widgets/scriptable/Stormtrace.js`](../widgets/scriptable/Stormtrace.js).
 
+**Tablet-Ansicht für Home Assistant (z. B. Fire HD 10 im Querformat):** ein eigenes Dashboard ohne Push.
+Links stehen die Werte deiner Station mit Verlaufsgrafiken (6, 24 oder 48 Stunden), rechts das Radar und die Gewitterdaten.
+Die Handy- und PC-Ansicht ändert sich dadurch nicht. So richtest du es ein:
+
+1. In Home Assistant ein neues Dashboard oder eine neue Ansicht anlegen. Als Ansichtstyp **„Panel (einzelne Karte)“** wählen, damit die Karte den ganzen Bildschirm nutzt.
+2. Eine Karte **„Webseite“** hinzufügen und auf **„Code-Editor“** umschalten. Dort einfügen und `DEIN-APP-PASSWORT` ersetzen:
+   ```yaml
+   type: iframe
+   url: https://DEINE-APP-ADRESSE/?tablet=1&token=DEIN-APP-PASSWORT
+   aspect_ratio: 62%
+   ```
+3. Speichern und das Tablet ins Querformat drehen.
+
+Zusätze für die Adresse: `&hours=48` (Verlauf startet mit 48 h), `&sweep=1` (umlaufender Radarstrahl; ist auf dem Tablet zum Stromsparen aus).
+Das Passwort steht in der Home-Assistant-Konfiguration. Wer dort Admin ist, kann es sehen.
+
 **Einstellungen, die ich für dich ändern kann** (sag mir einfach, was du möchtest):
 
 | Einstellung | Jetzt | Möglich |

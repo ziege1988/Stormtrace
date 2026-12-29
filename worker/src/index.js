@@ -13,6 +13,7 @@ import { fetchEcowitt, fetchDeviceInfo, normalizeApiV3, normalizeIngest } from '
 import { decide, sendNtfy } from './notify.js';
 import { updateEvent } from '../../public/shared/archive.js';
 import { calibrate } from '../../public/shared/eta.js';
+import { updateHist } from '../../public/shared/hist.js';
 import { generateVapid, sendWebPush, urgencyFor } from './webpush.js';
 
 const MIN = 60000;
@@ -202,7 +203,9 @@ async function pipeline(env, { newSample = null, fetchStation = true } = {}) {
   } catch (e) { errors.push('Rekorde: ' + e.message); }
 
   const log = (await dbGet(env, 'log', [])).concat(status.sent).slice(-50);
-  await Promise.all([dbPut(env, 'samples', samples), dbPut(env, 'notify', state), dbPut(env, 'status', status), messages.length ? dbPut(env, 'log', log) : null]);
+  // 48-h-Verlauf (10-min-Abschnitte) für die Tablet-Grafiken; nur schreiben, wenn ein Abschnitt fertig ist
+  const H = updateHist(await dbGet(env, 'hist', null), samples, now);
+  await Promise.all([dbPut(env, 'samples', samples), dbPut(env, 'notify', state), dbPut(env, 'status', status), messages.length ? dbPut(env, 'log', log) : null, H.changed ? dbPut(env, 'hist', H.hist) : null]);
   return status;
 }
 
@@ -311,6 +314,7 @@ export default {
         return json({ registered: !!sub, lastOk: sub?.lastOk ?? null, lastFail: sub?.lastFail ?? null, removedAt: gone?.at ?? null });
       }
       if (p === '/api/records') return json(await dbGet(env, 'records', { since: null, values: {} }));
+      if (p === '/api/hist') return json(await dbGet(env, 'hist', { bins: [] }));
       if (p === '/api/history') return json({ samples: await dbGet(env, 'samples', []), log: await dbGet(env, 'log', []) });
       if (p === '/api/radar') {
         // Proxy + 4-Minuten-Cache für das App-Radar (Bright Sky / DWD RADOLAN)

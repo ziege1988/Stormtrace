@@ -3,8 +3,10 @@ import { eventName, timingText } from './shared/dwd.js';
 import { analyze, LEVELS } from './shared/analysis.js';
 import { compassDe, buildProfiles, kinematics, windVector } from './shared/env.js';
 import { analyzeRadar, decodeBrightSky, rateColor, RADAR_SCALE, RATE, findCells } from './shared/radar-core.js';
-import { demoSamples, demoEnv, demoRadarGrid, demoProfiles } from './shared/demo.js';
+import { demoSamples, demoEnv, demoRadarGrid, demoProfiles, demoHist } from './shared/demo.js';
 import { updateEvent, forecastStats } from './shared/archive.js';
+import { binOf, BIN } from './shared/hist.js';
+import { strikeEvents } from './shared/analysis.js';
 import { rotationEstimate, paramClass } from './shared/storm.js';
 import { RECORD_TILES } from './shared/records.js';
 
@@ -20,6 +22,9 @@ document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.prev
 let lastTap = 0;
 document.addEventListener('touchend', (e) => { const t = Date.now(); if (t - lastTap < 300 && !e.target.closest('input,select,textarea,button')) e.preventDefault(); lastTap = t; }, { passive: false });
 if (WIDGET) document.documentElement.classList.add('widget');
+// Tablet-Modus (?tablet=1): Querformat-Dashboard ohne Push, z. B. als Webseiten-Karte in Home Assistant (Fire HD 10)
+const TABLET = QS.has('tablet') && !WIDGET;
+if (TABLET) document.documentElement.classList.add('tablet');
 const cfg = {
   get base() { return (QS.get('base') || localStorage.getItem('st.base') || '').replace(/\/$/, ''); },
   get token() { return QS.get('token') || localStorage.getItem('st.token') || ''; },
@@ -49,6 +54,7 @@ async function load(refresh = false) {
     state.demo = false; localStorage.setItem('st.everConnected', '1');
     const hist = await (await api('/api/history')).json().catch(() => ({}));
     state.samples = hist.samples || []; state.log = hist.log || [];
+    if (TABLET && (!state.hist || Date.now() - state.histT > 5 * MIN)) { state.hist = await (await api('/api/hist')).json().catch(() => state.hist); state.histT = Date.now(); }
     render();
     if (!state.grid || Date.now() - state.gridT > 4 * MIN) loadRadar().catch((e) => showError('Radar: ' + e.message));
     if (state.tab === 'archiv') loadEvents();
@@ -98,6 +104,7 @@ function loadDemo() {
     { t: now - 2 * MIN, title: '🌪 Böenfront erreicht dich', priority: 5 },
   ] });
   if (!state.events) state.events = demoArchive(now);
+  if (TABLET) state.hist = demoHist(now);
   render();
   if (state.tab === 'archiv') renderArchive();
   loadRecords();
@@ -163,6 +170,7 @@ function render() {
   renderWarn(s); renderNow(s); renderArrival(s); renderParams(s); renderWindProfile();
   renderMore(s);
   drawRadar();
+  if (TABLET) renderTablet(s);
 }
 
 function enrichRadar(r, s) {
@@ -196,6 +204,8 @@ function renderNow(s) {
     C6('UV-Index', st.uvi != null ? fx(st.uvi, st.uvi < 10 ? 1 : 0) : '–', '', uvLabel(st.uvi), st.uvi >= 8 ? 'hot' : st.uvi >= 6 ? 'warm' : ''),
     C6('Globe', fx(st.bgtC), '°C', st.wbgtC != null ? `WBGT ${fx(st.wbgtC)} · Hitze ${st.heat?.label}` : 'Strahlungstemp.', st.heat?.lvl >= 3 ? 'hot' : st.heat?.lvl >= 2 ? 'warm' : ''),
     C6('Sonne', fi(st.solar), 'W/m²', st.solarDrop ? `<b>Einbruch −${st.solarDrop.pct} %</b>` : 'Strahlung', st.solarDrop ? 'warm' : ''),
+    // nur im Tablet-Modus (füllt das 5 × 2-Raster)
+    TABLET ? C6('Luftfeuchte', fi(st.humidity), '%', st.tempC != null && st.dewC != null ? `Spread ${fx(st.tempC - st.dewC)} K · Basis ~${fi(Math.max(0, 125 * (st.tempC - st.dewC)))} m` : '', '') : '',
   ].join('');
 }
 
@@ -320,7 +330,7 @@ document.querySelectorAll('#ranges button').forEach((b) => b.addEventListener('c
 document.querySelectorAll('#ranges button').forEach((x) => x.classList.toggle('on', +x.dataset.r === range));
 ['lyr-tracks', 'lyr-light'].forEach((id) => $(id).addEventListener('change', drawScope));
 $('lyr-sweep').addEventListener('change', (e) => { $('sweep').classList.toggle('off', !e.target.checked); localStorage.setItem('st.sweep', e.target.checked ? '1' : '0'); });
-$('lyr-sweep').checked = QS.has('sweep') ? QS.get('sweep') !== '0' : localStorage.getItem('st.sweep') !== '0'; $('sweep').classList.toggle('off', !$('lyr-sweep').checked);
+$('lyr-sweep').checked = QS.has('sweep') ? QS.get('sweep') !== '0' : TABLET ? false : localStorage.getItem('st.sweep') !== '0'; $('sweep').classList.toggle('off', !$('lyr-sweep').checked);
 
 // Bildschirmposition (px im Sonar) für km Ost/Nord
 function P(e, n) {
@@ -1004,7 +1014,7 @@ $('push-fix').addEventListener('click', () => enablePush($('push-banner-txt')));
 // Lebenszeichen-Check: Push kann auf dem iPhone still verfallen (iOS-Update, Mitteilungen aus, Abo abgelaufen).
 // Beim Öffnen der App (höchstens alle 6 h) wird geprüft und das Abo erneuert; klappt das nicht, erscheint ein Hinweis.
 async function checkPush(force = false) {
-  if (cfg.demo || WIDGET || localStorage.getItem('st.push') !== '1') return;
+  if (cfg.demo || WIDGET || TABLET || localStorage.getItem('st.push') !== '1') return;
   const last = +(localStorage.getItem('st.pushCheck') || 0);
   if (!force && Date.now() - last < 6 * 3600e3) return;
   const warn = (t) => { $('push-banner-txt').textContent = t; $('push-banner').hidden = false; };
@@ -1023,8 +1033,147 @@ async function checkPush(force = false) {
   }
 }
 
+// ============================================================ TABLET-MODUS
+// Querformat-Dashboard: links Stationswerte + Verlaufsgrafiken, rechts Radar + Gewitterdaten.
+// Die Bausteine (Kacheln, Radar, Warnung) werden nur umgehängt, damit Handy- und PC-Ansicht unverändert bleiben.
+let tvHours = +(QS.get('hours') || 24);
+function setupTablet() {
+  $('tv').hidden = false;
+  $('tv-left').prepend($('now-panel'));
+  const R = $('tv-right'), storm = $('tv-storm');
+  R.insertBefore($('statusbar'), storm);
+  R.insertBefore($('radar-panel'), storm);
+  R.append($('dwd'), $('warnbox'));
+  $('now-panel').querySelector('.ph').firstChild.textContent = 'Wetterstation ';
+  document.querySelectorAll('#tv-range button').forEach((b) => {
+    b.classList.toggle('on', +b.dataset.h === tvHours);
+    b.addEventListener('click', () => { tvHours = +b.dataset.h; document.querySelectorAll('#tv-range button').forEach((x) => x.classList.toggle('on', x === b)); drawTvCharts(); });
+  });
+  // Diagramm-Gerüst
+  $('tv-charts').innerHTML = TV_CHARTS.map((c) => `<div class="tvc"><div class="tvc-h"><b>${c.title}</b><span class="tvc-v mono" id="tvv-${c.id}"></span></div><canvas id="tvc-${c.id}"></canvas></div>`).join('');
+}
+
+const TV_CHARTS = [
+  { id: 'temp', title: 'Temperatur', unit: '°C', dec: 1, minSpan: 4, series: [{ k: 'T', label: 'Temp.', color: '#ef9a6a', area: true }, { k: 'Td', label: 'Taupunkt', color: '#5fd38d' }] },
+  { id: 'press', title: 'Luftdruck', unit: 'hPa', dec: 1, minSpan: 4, series: [{ k: 'p', label: '', color: '#b39ddb', area: true }] },
+  { id: 'wind', title: 'Wind & Böen', unit: 'km/h', dec: 0, min: 0, minSpan: 20, thresh: 60, series: [{ k: 'g', label: 'Böe', color: '#56c2e6' }, { k: 'w', label: 'Mittel', color: '#2b6f8c', area: true }] },
+  { id: 'rain', title: 'Niederschlag', unit: 'mm/h', dec: 1, min: 0, minSpan: 2, series: [{ k: 'rr', label: 'Rate', color: '#4f8fe0', kind: 'bars' }], sec: { k: 'rd', label: 'Tag', color: '#9fc0ef', unit: 'mm', dec: 1, min: 0, minSpan: 2 } },
+  { id: 'sun', title: 'Sonne & UV', unit: 'W/m²', dec: 0, min: 0, minSpan: 100, series: [{ k: 'sol', label: 'Sonne', color: '#e8b33a', area: true }], sec: { k: 'uv', label: 'UV', color: '#c58cff', dec: 1, min: 0, minSpan: 3 } },
+  { id: 'strike', title: 'Blitze', unit: '/10′', dec: 0, min: 0, minSpan: 4, series: [{ k: 'n', label: 'Anzahl', color: '#e8d33a', kind: 'bars' }], sec: { k: 'd', label: 'Entf.', color: '#ff7b7b', unit: 'km', dec: 0, kind: 'dots', min: 0, max: 40, inv: true } },
+];
+
+// 10-min-Abschnitte: gespeicherter Verlauf + frisches Ende aus den Rohdaten der letzten 3 h
+function tvBins(t0, t1) {
+  const bins = (state.hist?.bins || []).filter((b) => b.t >= t0 - BIN);
+  const lastEnd = bins.length ? bins[bins.length - 1].t + BIN : t0;
+  const raw = state.samples.filter((x) => x.t >= lastEnd);
+  if (raw.length) {
+    const strikes = strikeEvents(state.samples);
+    for (let b = Math.floor(lastEnd / BIN) * BIN; b <= t1; b += BIN) {
+      const xs = raw.filter((x) => x.t >= b && x.t < b + BIN);
+      if (xs.length) bins.push(binOf(b, xs, strikes));
+    }
+  }
+  return bins;
+}
+
+function drawTvCharts() {
+  const s = state.status; if (!TABLET || !s) return;
+  const t1 = s.updated || Date.now(), t0 = t1 - tvHours * 3600e3;
+  const bins = tvBins(t0, t1);
+  for (const c of TV_CHARTS) {
+    const cv = $(`tvc-${c.id}`); if (!cv) continue;
+    const vis = bins.filter((b) => b.t >= t0);
+    const last = (k) => { for (let i = vis.length - 1; i >= 0; i--) if (vis[i][k] != null) return vis[i][k]; return null; };
+    const v0 = vis.map((b) => b[c.series[0].k]).filter((v) => v != null);
+    const parts = c.series.map((x) => `${x.label ? `<i style="color:${x.color}">${x.label}</i> ` : ''}<b>${fx(last(x.k), c.dec)}</b>`);
+    if (c.sec) parts.push(`<i style="color:${c.sec.color}">${c.sec.label}</i> <b>${fx(c.id === 'strike' ? (vis.filter((b) => b.d != null).slice(-1)[0]?.d ?? null) : last(c.sec.k), c.sec.dec)}</b>${c.sec.unit ? ' ' + c.sec.unit : ''}`);
+    const mm = c.id === 'strike' ? `Σ ${vis.reduce((a, b) => a + (b.n || 0), 0)}` : c.id === 'rain' ? '' : v0.length ? `${fx(Math.min(...v0), c.dec)} … ${fx(Math.max(...v0), c.dec)}` : '';
+    $(`tvv-${c.id}`).innerHTML = `${parts.join(' · ')} <span class="u">${c.unit}</span>${mm ? `<span class="mm">${mm}</span>` : ''}`;
+    drawTvChart(cv, c, vis, t0, t1);
+  }
+}
+
+function drawTvChart(cv, c, bins, t0, t1) {
+  const H = Math.max(70, cv.parentElement.clientHeight - 22);
+  const { g, w } = canvasCtx(cv, H);
+  const padL = 40, padR = c.sec ? 36 : 8, top = 6, bot = 16, ih = H - top - bot, iw = w - padL - padR;
+  const X = (t) => padL + ((t - t0) / (t1 - t0)) * iw;
+  const range = (keys, o) => {
+    const v = bins.flatMap((b) => keys.map((k) => b[k])).filter((x) => x != null);
+    let lo = o.min ?? (v.length ? Math.min(...v) : 0), hi = o.max ?? (v.length ? Math.max(...v) : 1);
+    if (o.min == null && o.max == null || o.max == null) {
+      const span = o.minSpan || 1;
+      if (hi - lo < span) { if (o.min != null) hi = lo + span; else { const m = (hi + lo) / 2; lo = m - span / 2; hi = m + span / 2; } }
+      const pad = (hi - lo) * 0.08; if (o.min == null) lo -= pad; hi += pad;
+    }
+    return { lo, hi };
+  };
+  const A = range(c.series.map((x) => x.k), c);
+  const Y = (v, r = A, inv = false) => (inv ? top + ((v - r.lo) / (r.hi - r.lo)) * ih : top + ih - ((v - r.lo) / (r.hi - r.lo)) * ih);
+  g.font = '10px ' + CSS('--mono'); g.lineWidth = 1;
+  // Raster + Achsen
+  for (let k = 0; k <= 4; k++) {
+    const y = Math.round(top + (ih * k) / 4) + 0.5, v = A.hi - ((A.hi - A.lo) * k) / 4;
+    g.strokeStyle = CSS('--line'); g.beginPath(); g.moveTo(padL, y); g.lineTo(w - padR, y); g.stroke();
+    g.fillStyle = CSS('--muted'); g.textAlign = 'right'; g.fillText(fx(v, c.dec >= 1 && A.hi - A.lo < 20 ? 1 : 0), padL - 4, y + 3.5);
+  }
+  // Zeitachse: Stundenmarken, Mitternacht hervorgehoben
+  // Beschriftungsabstand an die Breite anpassen (mind. ~48 px je Uhrzeit)
+  const step = ([1, 2, 3, 6, 12, 24].find((hh) => (hh * 3600e3 / (t1 - t0)) * iw >= 48) || 24) * 3600e3;
+  const off = new Date(t0).getTimezoneOffset() * MIN;
+  for (let t = Math.ceil((t0 - off) / step) * step + off; t <= t1; t += step) {
+    const x = Math.round(X(t)) + 0.5, mid = new Date(t).getHours() === 0;
+    g.strokeStyle = mid ? CSS('--line2') : CSS('--line'); g.setLineDash(mid ? [] : [2, 3]); g.beginPath(); g.moveTo(x, top); g.lineTo(x, top + ih); g.stroke(); g.setLineDash([]);
+    g.fillStyle = mid ? CSS('--text') : CSS('--muted'); g.textAlign = 'center';
+    g.fillText(mid ? new Date(t).toLocaleDateString('de-DE', { weekday: 'short' }) : hm(t), x, H - 4);
+  }
+  if (c.thresh != null && c.thresh < A.hi) { g.setLineDash([4, 3]); g.strokeStyle = '#ff6b6b90'; g.beginPath(); g.moveTo(padL, Y(c.thresh)); g.lineTo(w - padR, Y(c.thresh)); g.stroke(); g.setLineDash([]); }
+  g.save(); g.beginPath(); g.rect(padL, top, iw, ih); g.clip();
+  const bw = Math.max(1.5, (iw * BIN) / (t1 - t0) - 1);
+  const drawSeries = (x, r, inv) => {
+    const pts = bins.filter((b) => b[x.k] != null).map((b) => ({ t: b.t + BIN / 2, v: b[x.k] }));
+    if (x.kind === 'bars') { g.fillStyle = x.color; for (const p of pts) if (p.v > 0) g.fillRect(X(p.t) - bw / 2, Y(p.v, r), bw, top + ih - Y(p.v, r)); return; }
+    if (x.kind === 'dots') { g.fillStyle = x.color; for (const p of pts) { g.beginPath(); g.arc(X(p.t), Y(p.v, r, inv), 2.6, 0, 7); g.fill(); } return; }
+    // Linie mit Lücken (Station offline > 25 min)
+    const segs = []; let cur = [];
+    for (const p of pts) { if (cur.length && p.t - cur[cur.length - 1].t > 25 * MIN) { segs.push(cur); cur = []; } cur.push(p); }
+    if (cur.length) segs.push(cur);
+    for (const sg of segs) {
+      if (x.area) {
+        const grd = g.createLinearGradient(0, top, 0, top + ih); grd.addColorStop(0, x.color + '55'); grd.addColorStop(1, x.color + '05');
+        g.fillStyle = grd; g.beginPath(); g.moveTo(X(sg[0].t), top + ih); for (const p of sg) g.lineTo(X(p.t), Y(p.v, r)); g.lineTo(X(sg[sg.length - 1].t), top + ih); g.closePath(); g.fill();
+      }
+      g.strokeStyle = x.color; g.lineWidth = 1.6; g.beginPath(); sg.forEach((p, i) => (i ? g.lineTo(X(p.t), Y(p.v, r)) : g.moveTo(X(p.t), Y(p.v, r)))); g.stroke();
+    }
+  };
+  let B = null;
+  if (c.sec) { B = range([c.sec.k], c.sec); drawSeries(c.sec, B, c.sec.inv); }
+  [...c.series].reverse().forEach((x) => drawSeries(x, A));
+  g.restore();
+  if (B) { // rechte Achse
+    g.fillStyle = c.sec.color; g.textAlign = 'left';
+    for (let k = 0; k <= 4; k += 2) { const v = c.sec.inv ? B.lo + ((B.hi - B.lo) * k) / 4 : B.hi - ((B.hi - B.lo) * k) / 4; g.fillText(fx(v, c.sec.dec ?? 0), w - padR + 4, top + (ih * k) / 4 + 3.5); }
+  }
+}
+
+// Gewitterdaten kompakt (rechts unter dem Radar)
+function renderTvStorm(s) {
+  const L = s.lightning, e = s.env, near = L.nearest10Km ?? L.nearestKm, eta = s.eta && s.eta.minutes <= 180 ? s.eta : null;
+  const cell = (k, v, sub, cls = '') => `<div class="${cls}"><span class="k">${k}</span><span class="v">${v}</span><span class="s">${sub || '&nbsp;'}</span></div>`;
+  $('tv-storm').innerHTML = [
+    L.active ? cell('Blitze', `${fi(near)} km`, `${fx(L.ratePerMin)}/min · ${L.trend}`, near <= 10 ? 'hot' : 'warm') : cell('Gewitter heute', e ? `${e.probability} %` : '–', e ? `Potenzial ${e.potentialLabel}` : ''),
+    cell('Ankunft', eta ? `${etaRange(eta)} min` : '–', eta ? `ca. ${hm(eta.at)} · ${eta.confidence}` : L.active ? (L.approach.state || '') : 'kein Gewitter', eta && eta.minutes <= 20 ? 'hot' : ''),
+    cell('Böen erwartet', s.gust?.expectedKmh ? `${fi(s.gust.expectedKmh)} km/h` : e?.gustPotentialKmh ? `${fi(e.gustPotentialKmh)} km/h` : '–', s.gust?.expectedKmh ? 'bei Durchzug' : 'Potenzial heute', (s.gust?.expectedKmh ?? 0) >= 75 ? 'hot' : (s.gust?.expectedKmh ?? 0) >= 60 ? 'warm' : ''),
+    cell('Hagel', s.hail?.maxCm >= 1 ? `≤ ${fx(s.hail.maxCm)} cm` : e?.hail?.maxCm >= 1 ? `≤ ${fx(e.hail.maxCm)} cm` : 'kein', L.active ? (s.hail?.label || '').replace(/ \(.*/, '') : 'Potenzial heute', (s.hail?.maxCm ?? 0) >= 3 ? 'hot' : (s.hail?.maxCm ?? 0) >= 2 ? 'warm' : ''),
+  ].join('');
+}
+
+function renderTablet(s) { renderTvStorm(s); drawTvCharts(); }
+if (TABLET) setupTablet();
+
 // ============================================================ Start
-let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { drawMeteogram(); if (state.tab === 'profil') renderProfile(); }, 150); });
+let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { drawMeteogram(); if (state.tab === 'profil') renderProfile(); if (TABLET) drawTvCharts(); }, 150); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 load();
 // Abo still auffrischen (Abos können ablaufen oder der Server-Schlüssel wechselt)
