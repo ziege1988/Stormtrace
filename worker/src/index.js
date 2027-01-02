@@ -9,6 +9,7 @@ import { analyze } from '../../public/shared/analysis.js';
 import { computeEnv, openMeteoUrl } from '../../public/shared/env.js';
 import { updateStationRecords, updateEventRecords } from '../../public/shared/records.js';
 import { analyzeRadar, brightSkyRadarUrl, decodeBrightSky } from '../../public/shared/radar-core.js';
+import { phaseGrid, phaseUrl, buildPhase } from '../../public/shared/phase.js';
 import { fetchEcowitt, fetchDeviceInfo, normalizeApiV3, normalizeIngest } from './ecowitt.js';
 import { decide, sendNtfy } from './notify.js';
 import { updateEvent } from '../../public/shared/archive.js';
@@ -314,6 +315,17 @@ export default {
         return json({ registered: !!sub, lastOk: sub?.lastOk ?? null, lastFail: sub?.lastFail ?? null, removedAt: gone?.at ?? null });
       }
       if (p === '/api/records') return json(await dbGet(env, 'records', { since: null, values: {} }));
+      if (p === '/api/phase') {
+        // Feuchtkugel-Raster für Schnee/Schneeregen im Radar; nur auf Anfrage (kalte Tage), 1 h gespeichert
+        const now = Date.now(), c = await dbGet(env, 'phase', null);
+        if (c && now - c.t < 60 * MIN) return json(c);
+        const h = await home(env), g = phaseGrid(h.lat, h.lon);
+        const res = await fetch(phaseUrl(g)).catch(() => null);
+        const ph = res && res.ok ? buildPhase(await res.json(), g, now) : null;
+        if (!ph) return json(c || { error: 'phase unavailable' }, c ? 200 : 502);
+        await dbPut(env, 'phase', ph);
+        return json(ph);
+      }
       if (p === '/api/hist') return json(await dbGet(env, 'hist', { bins: [] }));
       if (p === '/api/history') return json({ samples: await dbGet(env, 'samples', []), log: await dbGet(env, 'log', []) });
       if (p === '/api/radar') {

@@ -3,9 +3,10 @@ import { eventName, timingText } from './shared/dwd.js';
 import { analyze, LEVELS } from './shared/analysis.js';
 import { compassDe, buildProfiles, kinematics, windVector } from './shared/env.js';
 import { analyzeRadar, decodeBrightSky, rateColor, RADAR_SCALE, RATE, findCells } from './shared/radar-core.js';
-import { demoSamples, demoEnv, demoRadarGrid, demoProfiles, demoHist } from './shared/demo.js';
+import { demoSamples, demoEnv, demoRadarGrid, demoProfiles, demoHist, demoPhase } from './shared/demo.js';
 import { updateEvent, forecastStats } from './shared/archive.js';
 import { binOf, BIN } from './shared/hist.js';
+import { phaseAtTime, twCorrected, phaseOf, phaseRelevant, stationBias, scaleColor, SNOW_SCALE, SLEET_SCALE } from './shared/phase.js';
 import { strikeEvents } from './shared/analysis.js';
 import { rotationEstimate, paramClass } from './shared/storm.js';
 import { RECORD_TILES } from './shared/records.js';
@@ -55,6 +56,7 @@ async function load(refresh = false) {
     const hist = await (await api('/api/history')).json().catch(() => ({}));
     state.samples = hist.samples || []; state.log = hist.log || [];
     if (TABLET && (!state.hist || Date.now() - state.histT > 5 * MIN)) { state.hist = await (await api('/api/hist')).json().catch(() => state.hist); state.histT = Date.now(); }
+    loadPhase();
     render();
     if (!state.grid || Date.now() - state.gridT > 4 * MIN) loadRadar().catch((e) => showError('Radar: ' + e.message));
     if (state.tab === 'archiv') loadEvents();
@@ -71,6 +73,16 @@ async function load(refresh = false) {
     if (!cfg.base && !localStorage.getItem('st.everConnected')) return loadDemo();
     showError('Keine Verbindung zum Stormtrace-Server: ' + e.message);
   }
+}
+
+// Schnee/Schneeregen im Radar: Raster nur an kalten Tagen holen (Station unter 10 °C), alle 30 min
+function loadPhase() {
+  const t = state.status?.station?.tempC;
+  if (t == null || t >= 12) { if (state.phase) { state.phase = null; frameCache.clear(); } return; }
+  if (t >= 10 || (state.phase && Date.now() - state.phaseT < 30 * MIN) || state.phaseLoading) return;
+  state.phaseLoading = true;
+  api('/api/phase').then((r) => r.json()).then((ph) => { if (ph?.tw) { state.phase = ph; state.phaseT = Date.now(); frameCache.clear(); render(); } })
+    .catch(() => {}).finally(() => { state.phaseLoading = false; });
 }
 
 async function loadRadar() {
@@ -99,6 +111,7 @@ function loadDemo() {
   const radar = analyzeRadar(grid, now, { strikeDistKm: pre.lightning.nearest10Km });
   const status = analyze({ samples, env, radar, now, alerts: [{ id: 'demo', event: 'SCHWERES GEWITTER', headline: 'Amtliche UNWETTERWARNUNG vor SCHWEREM GEWITTER (Beispiel)', severity: 'severe', description: 'Beispiel: schwere Gewitter mit Sturmböen um 85 km/h, Starkregen um 30 l/m² und Hagel um 3 cm.', onset: new Date(now - 30 * 60000).toISOString(), expires: new Date(now + 3 * 3600000).toISOString() }, { id: 'demo2', event: 'VORABINFORMATION UNWETTER VOR SCHWEREM GEWITTER', headline: 'Vorabinformation (Beispiel)', severity: 'severe', urgency: 'future', description: 'Beispiel: Ab morgen Nachmittag sind schwere Gewitter mit Hagel möglich.', onset: new Date(now + 17 * 3600000).toISOString(), expires: new Date(now + 23 * 3600000).toISOString() }] });
   status.home = demoHome();
+  state.phase = QS.has('snow') ? demoPhase(status.home, now) : null;
   status.event = { id: 'live', start: now - 52 * MIN, strikesTotal: 365, peakLevel: status.level, frames: 11 };
   Object.assign(state, { status, grid, samples, demo: true, log: [
     { t: now - 50 * MIN, title: '🟠 Gewitter in der Region: Blitze in 39 km', priority: 3 },
@@ -510,9 +523,20 @@ function showFrame(i) {
   drawHud();
 }
 
+function renderPhaseLegend(s) {
+  const on = phaseRelevant(state.phase) && !!state.grid, el = $('phase-leg');
+  document.documentElement.classList.toggle('has-phase', on);
+  if (!el) return; el.hidden = !on; if (!on) return;
+  const sw = (sc) => `<i style="background:linear-gradient(90deg,${sc.map(([, c]) => `rgba(${c[0]},${c[1]},${c[2]},${c[3] / 255})`).join(',')})"></i>`;
+  const b = state.phaseBias;
+  el.innerHTML = `<span>${sw(RADAR_SCALE.slice(0, 5))}Regen</span><span>${sw(SLEET_SCALE)}Schneeregen</span><span>${sw(SNOW_SCALE)}Schnee</span>` +
+    `<span class="dim">${b ? `Station: Feuchtkugel ${fx(b.meas)} °C (Modell ${fx(b.model)})` : 'Schätzung aus Temperatur und Feuchte'}</span>`;
+}
+
 function drawRadar() {
   const s = state.status, grid = state.grid; if (!s?.home || state.tab !== 'live') return;
   if (!map) initMap(s.home);
+  state.phaseBias = state.phase && !state.phase.demo ? stationBias(state.phase, s.station, s.home, s.updated || Date.now()) : null;
   frameCache.clear(); drawScope();
   if (!grid) return;
   $('slider').max = String(grid.frames.length - 1);
@@ -520,6 +544,7 @@ function drawRadar() {
   if (!playing) showFrame(last);
   // Beim Start der App läuft die Radar-Animation automatisch (nicht im Mac-Widget)
   if (!WIDGET && !drawRadar.autoStarted && grid.frames.length > 1) { drawRadar.autoStarted = true; startPlay(); }
+  renderPhaseLegend(s);
   $('legend').innerHTML = RADAR_SCALE.map(([t, c]) => `<span><i style="background:rgba(${c[0]},${c[1]},${c[2]},${c[3] / 255})"></i>${String(t).replace('.', ',')}</span>`).join('') + '<span style="width:auto;margin-left:4px">mm/h</span>';
 }
 $('slider').addEventListener('input', (e) => { stopPlay(); showFrame(+e.target.value); });
@@ -718,9 +743,24 @@ function drawMeteogram() {
 // Raster in ein Lat/Lon-Bild umprojizieren (berücksichtigt Drehung des RADOLAN-Gitters)
 function frameImage(grid, frame, box) {
   const cv = document.createElement('canvas'); const g = cv.getContext('2d');
+  // Niederschlagsart je Bildpunkt (nur wenn Lage/Ecken bekannt und es kalt genug ist)
+  const ph = phaseRelevant(state.phase) && state.status?.home ? state.phase : null;
+  const vals = ph ? phaseAtTime(ph, frame.t) : null, home = state.status?.home, bias = ph ? state.phaseBias : null;
+  const colorAt = (val, lat, lon) => {
+    const mmh = RATE(val); if (!ph) return rateColor(mmh);
+    const k = phaseOf(twCorrected(ph, vals, lat, lon, home, bias));
+    return k === 2 ? scaleColor(SNOW_SCALE, mmh) : k === 1 ? scaleColor(SLEET_SCALE, mmh) : rateColor(mmh);
+  };
   if (!box) {
     cv.width = grid.w; cv.height = grid.h; const img = g.createImageData(grid.w, grid.h);
-    for (let i = 0; i < frame.data.length; i++) { const col = frame.data[i] ? rateColor(RATE(frame.data[i])) : null; if (col) img.data.set(col, i * 4); }
+    // ohne Eckkoordinaten: Lage aus Heimatpunkt und Pixelgröße (ohne Gitterdrehung)
+    const k = grid.kmPerPx || 1, cosL = Math.cos((home?.lat || 50) * Math.PI / 180);
+    for (let i = 0; i < frame.data.length; i++) {
+      if (!frame.data[i]) continue;
+      const x = i % grid.w, y = Math.floor(i / grid.w);
+      const col = ph ? colorAt(frame.data[i], home.lat + ((grid.home.y - y) * k) / 111.2, home.lon + ((x - grid.home.x) * k) / (111.2 * cosL)) : rateColor(RATE(frame.data[i]));
+      if (col) img.data.set(col, i * 4);
+    }
     g.putImageData(img, 0, 0); return cv.toDataURL();
   }
   const W = Math.round(grid.w * 1.15), H = Math.round(grid.h * 1.15); cv.width = W; cv.height = H;
@@ -729,10 +769,10 @@ function frameImage(grid, frame, box) {
     const v = y / (grid.h - 1);
     for (let x = 0; x < grid.w; x++) {
       const val = frame.data[y * grid.w + x]; if (!val) continue;
-      const col = rateColor(RATE(val)); if (!col) continue;
       const u = x / (grid.w - 1);
       const lon = (1 - v) * ((1 - u) * tl[0] + u * tr[0]) + v * ((1 - u) * bl[0] + u * br[0]);
       const lat = (1 - v) * ((1 - u) * tl[1] + u * tr[1]) + v * ((1 - u) * bl[1] + u * br[1]);
+      const col = colorAt(val, lat, lon); if (!col) continue;
       const px = Math.round(((lon - box.w) / (box.e - box.w)) * (W - 1)), py = Math.round(((box.n - lat) / (box.n - box.s)) * (H - 1));
       for (const [ox, oy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) if (px + ox < W && py + oy < H) img.data.set(col, ((py + oy) * W + px + ox) * 4);
     }

@@ -360,3 +360,11 @@ html.tablet .hud { font-size: 9.5px; }
 html.tablet .hud .big { font-size: 13px; }
 @media (min-width: 1200px) and (min-height: 720px) { html.tablet .hud { font-size: 10.5px; } html.tablet .hud .big { font-size: 15px; } }
 .tv-storm .v { font-size: clamp(12px, 1.15vw, 15px); }
+
+/* Niederschlagsart im Radar (nur an kalten Tagen sichtbar) */
+.phase-leg { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 2px 10px 6px; font-size: 9.5px; color: var(--muted); }
+.phase-leg[hidden] { display: none; }
+.phase-leg span { display: flex; align-items: center; gap: 5px; }
+.phase-leg i { display: block; width: 34px; height: 7px; border-radius: 1px; }
+html.tablet.has-phase .sonar { width: min(100%, calc((100vh - 365px) / 1.16)); }
+html.widget .phase-leg { display: none; }

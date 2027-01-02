@@ -130,3 +130,12 @@ export function demoHist(now = Date.now()) {
   }
   return { bins };
 }
+
+// Demo für Schnee/Schneeregen (?demo=1&snow=1): Norden kalt, Süden mild
+import { phaseGrid } from './phase.js';
+export function demoPhase(home, now) {
+  const g = phaseGrid(home.lat, home.lon), t0 = Math.floor(now / 3600e3) * 3600e3;
+  const times = [-2, -1, 0, 1, 2, 3].map((k) => t0 + k * 3600e3);
+  const tw = times.map((_, i) => g.pts.map((_, j) => Math.round((-3 + (Math.floor(j / g.n) / (g.n - 1)) * 7 + 0.1 * i) * 10) / 10));
+  return { demo: true, t: now, n: g.n, lat0: g.lat0, lon0: g.lon0, dLat: g.dLat, dLon: g.dLon, times, tw };
+}

@@ -71,6 +71,10 @@ schickt Warnungen mit passender Priorität aufs Handy und auf den Mac.
 * **Böen (Schätzung):** Modellböen, Fallwind-Energie (DCAPE) und die an deiner Station gemessenen Böen.
 * **Entwarnung** nach der 30/30-Regel: 30 Minuten ohne Blitz.
 
+### Schnee und Schneeregen im Radar
+
+RADOLAN misst nur die Niederschlagsmenge, nicht die Art. An kalten Tagen (Station unter 10 °C) holt der Server stündlich ein 9 × 9-Raster (±115 km) mit Temperatur, Taupunkt und Luftdruck von Open-Meteo (eine Anfrage) und berechnet daraus die **Feuchtkugeltemperatur Tw**. Die App färbt jeden Radarpunkt danach ein: Tw ≤ 0,5 °C Schnee (lavendel–violett), 0,5–1,5 °C Schneeregen (rosa), darüber Regen. Die eigene Station korrigiert das Modell: Die Differenz gemessene minus modellierte Tw wirkt am Haus voll und klingt mit der Entfernung ab (e-Faktor 30 km, höchstens ±4 K). Ohne Messung in der Fläche bleibt es eine Schätzung; an Hängen (Rhön) kann die Schneefallgrenze abweichen. Die Stärke in mm/h ist auf Regen geeicht und bei Schnee nur grob.
+
 ### Warnstufen und Push-Priorität
 
 | Stufe | Bedeutung | Auslöser (Auszug) | Push-Priorität |
